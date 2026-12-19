@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NEXUS Device Record",
+  "type": "object",
+  "required": [
+    "id",
+    "name",
+    "manufacturer",
+    "os_type",
+    "os_version",
+    "architecture",
+    "hardware",
+    "storage_path",
+    "status",
+    "created_at",
+    "updated_at"
+  ],
+  "properties": {
+    "id": { "type": "string" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "manufacturer": { "type": "string" },
+    "os_type": { "enum": ["android", "kaios", "ios-simulator", "nexus-os"] },
+    "os_version": { "type": "string" },
+    "architecture": { "enum": ["arm64", "x86_64"] },
+    "status": { "enum": ["created", "stopped", "starting", "running", "paused", "error"] },
+    "storage_path": { "type": "string" },
+    "hardware": {
+      "type": "object",
+      "required": ["vcpus", "ram_mb", "disk_gb", "screen", "graphics_backend"],
+      "properties": {
+        "vcpus": { "type": "integer", "minimum": 1, "maximum": 16 },
+        "ram_mb": { "type": "integer", "minimum": 256, "maximum": 12288 },
+        "disk_gb": { "type": "integer", "minimum": 1, "maximum": 256 },
+        "graphics_backend": { "type": "string" },
+        "screen": {
+          "type": "object",
+          "required": ["width", "height", "dpi", "orientation"],
+          "properties": {
+            "width": { "type": "integer", "minimum": 120 },
+            "height": { "type": "integer", "minimum": 120 },
+            "dpi": { "type": "integer", "minimum": 72 },
+            "orientation": { "type": "string" }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,9 @@
+[package]
+name = "nexus-os-manager"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+nexus-api.workspace = true
+serde.workspace = true

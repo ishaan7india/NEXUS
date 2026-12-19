@@ -1,0 +1,16 @@
+[package]
+name = "nexus-studio-tauri"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+# Milestone 3 shell crate. Kept excluded from the root Cargo workspace until
+# Tauri 2 IPC wiring begins so headless core/CLI builds stay lean on 16 GB RAM.
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tauri = { version = "2", features = [] }

@@ -1,0 +1,19 @@
+[package]
+name = "nexus-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "nexus"
+path = "src/main.rs"
+
+[dependencies]
+chrono.workspace = true
+clap.workspace = true
+nexus-api.workspace = true
+nexus-core.workspace = true
+nexus-device.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

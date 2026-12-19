@@ -1,0 +1,36 @@
+# NEXUS Default Configuration
+# Override locally by copying to configurations/nexus.local.toml (gitignored).
+
+[paths]
+# Relative paths resolve from the NEXUS workspace root.
+images_dir = "images"
+vms_dir = "virtual-machines"
+logs_dir = "logs"
+database_path = "virtual-machines/nexus.db"
+
+[host_limits]
+# Conservative defaults tuned for a 16 GB RAM host (Intel Core i5-1335U).
+max_concurrent_heavy_vms = 1
+default_vm_ram_mb = 2048
+max_recommended_vm_ram_mb = 4096
+default_vm_vcpus = 2
+max_recommended_vm_vcpus = 4
+default_vm_disk_gb = 8
+min_free_disk_gb = 10
+min_host_headroom_ram_mb = 2048
+
+[qemu]
+# Optional explicit directory containing qemu-system-* binaries.
+# Leave empty to search PATH and standard Windows installation folders.
+binary_dir = ""
+preferred_accel_windows = "whpx"
+fallback_accel = "tcg"
+
+[android]
+# Optional explicit Android SDK path.
+# Leave empty to check ANDROID_HOME, ANDROID_SDK_ROOT, and %LOCALAPPDATA%\Android\Sdk.
+sdk_dir = ""
+
+[logging]
+level = "info"
+file_enabled = true
