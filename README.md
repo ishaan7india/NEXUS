@@ -11,7 +11,9 @@ NEXUS is a modular desktop platform designed to create, configure, boot, debug, 
 
 ## Current Milestone
 
-**Milestone 1 — Foundation** (`TESTED` — ready for Milestone 2: QEMU integration)
+**Milestone 2 — First Bootable Virtual Device** (`TESTED` — ready for Milestone 3: NEXUS Studio Tauri IPC)
+
+Verified guest: **Alpine Linux 3.25.1 (`aarch64`, `Linux 7.3.9-0-virt`, `OpenRC 0.64.3`)** running on **QEMU 11.2.0** (`virt`, `cortex-a57`, `2 vCPU`, `512 MB RAM`, `4 GB QCOW2`, `tcg`).
 
 ## Repository Layout
 

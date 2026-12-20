@@ -160,8 +160,6 @@ pub fn default_boot_markers() -> Vec<String> {
         "Welcome to Alpine".to_string(),
         "localhost login:".to_string(),
         " login:".to_string(),
-        "BusyBox".to_string(),
-        "Starting networking".to_string(),
     ]
 }
 
@@ -171,6 +169,8 @@ pub struct VmConfig {
     pub vcpus: u32,
     pub ram_mb: u64,
     pub disk_path: Option<PathBuf>,
+    #[serde(default)]
+    pub iso_path: Option<PathBuf>,
     pub kernel_path: Option<PathBuf>,
     pub initrd_path: Option<PathBuf>,
     pub cmdline: Option<String>,
@@ -202,6 +202,7 @@ impl VmConfig {
             vcpus: 2,
             ram_mb: 512,
             disk_path: None,
+            iso_path: None,
             kernel_path: None,
             initrd_path: None,
             cmdline: Some("console=ttyAMA0 earlycon=pl011,0x9000000 rdinit=/init".to_string()),

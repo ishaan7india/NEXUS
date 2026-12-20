@@ -42,9 +42,13 @@ All leaf crates depend only on `nexus-api`, keeping compilation modular and prev
 - `console.rs` — Serial log tailing, export, confirmed-only clear, and boot evidence detection (`Welcome to Alpine`, `localhost login:`, etc.).
 - `process.rs` — Detached child-process supervision (`runtime.json` persisted per VM), live OS PID liveness checks, host-side process CPU/RSS metrics (`sysinfo`), and graceful QMP TCP shutdown (`system_powerdown` → `quit` → forced kill fallback).
 
-### Persistence (SQLite Migration v2)
+### Persistence (SQLite Migrations v2 & v3)
 
-`crates/nexus-device/src/vms.rs` adds migration version `2` (`vms` table) to `virtual-machines/nexus.db` while preserving existing `devices` and `activity_log` records.
+`crates/nexus-device/src/vms.rs` adds migration version `2` (`vms` table) and idempotent migration version `3` (`iso_path` column for read-only `virtio-blk` offline boot media) to `virtual-machines/nexus.db` while preserving existing `devices` and `activity_log` records.
+
+### Serial Log Behavior
+
+QEMU `-serial file:<path>` writes directly to `logs/<vm-id>-serial.log` and truncates on each fresh VM start, preventing stale boot markers from a prior run from falsely triggering `BOOTED` on restart. `nexus vm console` provides a read-only live stream; interactive UART stdin injection is planned for a later enhancement.
 
 ## Security & Safety Boundaries
 

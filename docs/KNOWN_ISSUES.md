@@ -2,19 +2,25 @@
 
 1. **Volatile `subst` Drive Mapping (`N:\ => C:\NEXUS`)**
    - `N:\NEXUS` resolves to `C:\NEXUS\NEXUS` on `C:`. A reboot may clear `N:\` unless a logon mapping is configured. `nexus-storage` detects and reports this transparently.
-2. **Low Available Host RAM (~842 MB–1.25 GB free during M2 verification; ~2.3 GB during M1)**
+2. **Low Available Host RAM (~842 MB–3.4 GB free across M1/M2 checks)**
    - Out of ~16.1 GB total RAM, free memory fluctuates heavily. Keep `CARGO_BUILD_JOBS=2`, close unused desktop apps before starting VMs, and use conservative 512 MB ARM64 VM defaults (`vm_defaults` in `configurations/nexus.default.toml`). `nexus-vm::assess_vm_memory` warns or refuses unsafe allocations.
 3. **PowerShell Blocks `npm.ps1`**
    - Default Windows ExecutionPolicy rejects `npm.ps1`. Always use `npm.cmd`.
-4. **QEMU Not Yet Installed (Blocks Live Milestone 2 Guest Boot)**
-   - `SoftwareFreedomConservancy.QEMU` v11.2.0 is available in `winget` (`winget install SoftwareFreedomConservancy.QEMU`), not installed automatically without user approval.
-5. **WHPX Cannot Accelerate ARM64 Guests on x86_64 Windows**
+4. **WHPX Cannot Accelerate ARM64 Guests on x86_64 Windows**
    - Even with HypervisorPlatform enabled, WHPX only accelerates x86_64 guests. ARM64 Linux guests under QEMU `virt` require TCG software emulation (`-accel tcg`), enforced explicitly by `nexus-vm::effective_acceleration`.
-5. **Android SDK / ADB / Emulator / JDK Not Yet Installed**
+5. **TCG Emulation Boot Latency (~80–110s to Login Prompt)**
+   - Under software CPU emulation (`tcg`), Alpine Linux 3.25.1 (`2 vCPU`, `512 MB`) takes ~10–12s to reach `/init`, ~42s to mount boot media, ~53s to extract 28 packages to RAM, and ~80–110s to reach `Welcome to Alpine Linux 3.25` / `localhost login:`.
+6. **Parent Job Objects on Windows May Terminate Detached Child VMs**
+   - Some automated shells (such as subshell runners) wrap child processes in a Windows Job Object that kills grandchildren on shell exit unless `CREATE_BREAKAWAY_FROM_JOB` is allowed. Normal interactive PowerShell terminals keep the QEMU process running across separate `nexus vm` invocations.
+7. **Read-Only Serial Console Stream (`nexus vm console`)**
+   - Currently tails `logs/<vm-id>-serial.log` read-only. Interactive UART stdin injection (e.g., via named pipe / TCP chardev) is planned for a follow-up enhancement.
+8. **Alpine Live Mode Requires ISO Media (`--iso`) for Offline Boot**
+   - Direct `-kernel vmlinuz-virt -initrd initramfs-virt` without attaching `alpine-virt-3.25.1-aarch64.iso` drops into the initramfs emergency recovery shell (`Mounting boot media: failed`). Attach the verified ISO via `--iso` so Alpine mounts `modloop-virt` and `apks` offline.
+9. **Android SDK / ADB / Emulator / JDK Not Yet Installed**
    - Required for Milestone 4.
-6. **WMI Reports `VirtualizationFirmwareEnabled = False`**
-   - Caused by active Hyper-V/VBS masking guest-level VT-x flags. `HypervisorPlatform` and `VirtualMachinePlatform` are both enabled and `WinHvPlatform.dll` is present, so WHPX is available once QEMU is installed.
-7. **VS Build Tools Not Reported by Default `vswhere` Query**
-   - `C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools` is present on disk and Cargo/MSVC linking succeeded cleanly (`find-msvc-tools`).
-8. **Rust `cargo build` Initially Takes ~7 Minutes on 16 GB Host**
-   - Cold build compiled `windows`, `libsqlite3-sys`, `rusqlite`, and `tokio` with `CARGO_BUILD_JOBS=2` to preserve RAM headroom. Incremental rebuilds complete in seconds.
+10. **WMI Reports `VirtualizationFirmwareEnabled = False`**
+    - Caused by active Hyper-V/VBS masking guest-level VT-x flags. `HypervisorPlatform` and `VirtualMachinePlatform` are both enabled and `WinHvPlatform.dll` is present, so WHPX is available for `x86_64` guests.
+11. **VS Build Tools Not Reported by Default `vswhere` Query**
+    - `C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools` is present on disk and Cargo/MSVC linking succeeded cleanly (`find-msvc-tools`).
+12. **Rust Cold Build Takes Several Minutes on 16 GB Host**
+    - Use `$env:CARGO_BUILD_JOBS=2` to preserve RAM headroom. Incremental rebuilds finish quickly.

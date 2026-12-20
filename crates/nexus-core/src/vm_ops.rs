@@ -25,6 +25,7 @@ pub struct CreateVmOptions {
     pub ram_mb: Option<u64>,
     pub disk_gb: Option<u32>,
     pub disk_path: Option<PathBuf>,
+    pub iso_path: Option<PathBuf>,
     pub create_disk: bool,
     pub kernel_path: Option<PathBuf>,
     pub initrd_path: Option<PathBuf>,
@@ -124,6 +125,7 @@ impl NexusCore {
             vcpus,
             ram_mb,
             disk_path: opts.disk_path.clone(),
+            iso_path: opts.iso_path.clone(),
             kernel_path: opts.kernel_path.clone(),
             initrd_path: opts.initrd_path.clone(),
             cmdline: cmdline.clone(),
@@ -155,6 +157,7 @@ impl NexusCore {
             ram_mb,
             disk_gb,
             disk_path: resolved_disk.as_ref().map(|p| p.display().to_string()),
+            iso_path: opts.iso_path.as_ref().map(|p| p.display().to_string()),
             kernel_path: opts.kernel_path.as_ref().map(|p| p.display().to_string()),
             initrd_path: opts.initrd_path.as_ref().map(|p| p.display().to_string()),
             cmdline,
@@ -212,6 +215,7 @@ impl NexusCore {
             vcpus: rec.vcpus,
             ram_mb: rec.ram_mb,
             disk_path: rec.disk_path.as_ref().map(PathBuf::from),
+            iso_path: rec.iso_path.as_ref().map(PathBuf::from),
             kernel_path: rec.kernel_path.as_ref().map(PathBuf::from),
             initrd_path: rec.initrd_path.as_ref().map(PathBuf::from),
             cmdline: rec.cmdline.clone(),
@@ -388,6 +392,11 @@ impl NexusCore {
         if let Some(d) = &rec.disk_path {
             if !Path::new(d).is_file() {
                 return Err(VmError::InvalidConfig(format!("disk image not found: '{d}'")).into());
+            }
+        }
+        if let Some(iso) = &rec.iso_path {
+            if !Path::new(iso).is_file() {
+                return Err(VmError::InvalidConfig(format!("ISO image not found: '{iso}'")).into());
             }
         }
 

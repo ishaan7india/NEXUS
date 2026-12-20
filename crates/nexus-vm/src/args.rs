@@ -103,6 +103,17 @@ pub fn build_qemu_args(config: &VmConfig) -> Result<Vec<String>, VmError> {
         args.push("-drive".to_string());
         args.push(format!("file={disk_str},if=virtio,format={fmt}"));
     }
+    if let Some(iso) = &config.iso_path {
+        let iso_str = iso.display().to_string();
+        if iso_str.contains(',') {
+            return Err(VmError::InvalidConfig(format!(
+                "ISO path cannot contain commas: '{iso_str}'"
+            )));
+        }
+        // Attach read-only virtio block device so ARM64 Alpine initramfs mounts modloop & apks offline.
+        args.push("-drive".to_string());
+        args.push(format!("file={iso_str},if=virtio,readonly=on,format=raw"));
+    }
 
     if config.enable_user_network {
         if config.arch == Architecture::Arm64 {

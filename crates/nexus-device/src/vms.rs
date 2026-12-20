@@ -18,6 +18,7 @@ pub struct VmRecord {
     pub ram_mb: u64,
     pub disk_gb: u32,
     pub disk_path: Option<String>,
+    pub iso_path: Option<String>,
     pub kernel_path: Option<String>,
     pub initrd_path: Option<String>,
     pub cmdline: Option<String>,
@@ -47,6 +48,7 @@ pub struct CreateVmRecordRequest {
     pub ram_mb: u64,
     pub disk_gb: u32,
     pub disk_path: Option<String>,
+    pub iso_path: Option<String>,
     pub kernel_path: Option<String>,
     pub initrd_path: Option<String>,
     pub cmdline: Option<String>,
@@ -143,9 +145,21 @@ impl VmRepository {
             );
             "#,
         )?;
+        let has_iso_col: bool = conn
+            .prepare("PRAGMA table_info(vms)")?
+            .query_map([], |r| r.get::<_, String>(1))?
+            .filter_map(Result::ok)
+            .any(|name| name == "iso_path");
+        if !has_iso_col {
+            conn.execute("ALTER TABLE vms ADD COLUMN iso_path TEXT", [])?;
+        }
         let now = Utc::now().to_rfc3339();
         conn.execute(
             "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (2, ?1)",
+            params![now],
+        )?;
+        conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (3, ?1)",
             params![now],
         )?;
         Ok(())
@@ -176,6 +190,7 @@ impl VmRepository {
             ram_mb: req.ram_mb,
             disk_gb: req.disk_gb,
             disk_path: req.disk_path.clone(),
+            iso_path: req.iso_path.clone(),
             kernel_path: req.kernel_path.clone(),
             initrd_path: req.initrd_path.clone(),
             cmdline: req.cmdline.clone(),
@@ -203,13 +218,13 @@ impl VmRepository {
                 disk_path, kernel_path, initrd_path, cmdline, acceleration, display_backend,
                 enable_serial_console, enable_user_network, serial_log_path,
                 state, pid, qmp_port, boot_evidence, last_exit_code, last_error,
-                created_at, updated_at, last_boot_at
+                created_at, updated_at, last_boot_at, iso_path
             ) VALUES (
                 ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
                 ?9, ?10, ?11, ?12, ?13, ?14,
                 ?15, ?16, ?17,
                 ?18, NULL, NULL, NULL, NULL, NULL,
-                ?19, ?20, NULL
+                ?19, ?20, NULL, ?21
             )
             "#,
             params![
@@ -233,6 +248,7 @@ impl VmRepository {
                 rec.state,
                 rec.created_at.to_rfc3339(),
                 rec.updated_at.to_rfc3339(),
+                rec.iso_path,
             ],
         )?;
         conn.execute(
@@ -258,7 +274,7 @@ impl VmRepository {
                     disk_path, kernel_path, initrd_path, cmdline, acceleration, display_backend,
                     enable_serial_console, enable_user_network, serial_log_path,
                     state, pid, qmp_port, boot_evidence, last_exit_code, last_error,
-                    created_at, updated_at, last_boot_at
+                    created_at, updated_at, last_boot_at, iso_path
              FROM vms ORDER BY created_at DESC",
         )?;
         let rows = stmt.query_map([], map_vm_row)?;
@@ -276,7 +292,7 @@ impl VmRepository {
                     disk_path, kernel_path, initrd_path, cmdline, acceleration, display_backend,
                     enable_serial_console, enable_user_network, serial_log_path,
                     state, pid, qmp_port, boot_evidence, last_exit_code, last_error,
-                    created_at, updated_at, last_boot_at
+                    created_at, updated_at, last_boot_at, iso_path
              FROM vms WHERE id = ?1",
             params![id],
             map_vm_row,
@@ -394,6 +410,7 @@ fn map_vm_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<VmRecord> {
         ram_mb: row.get::<_, i64>(6)? as u64,
         disk_gb: row.get::<_, i64>(7)? as u32,
         disk_path: row.get(8)?,
+        iso_path: row.get(26)?,
         kernel_path: row.get(9)?,
         initrd_path: row.get(10)?,
         cmdline: row.get(11)?,
@@ -455,6 +472,7 @@ mod tests {
                 ram_mb: 512,
                 disk_gb: 4,
                 disk_path: None,
+                iso_path: None,
                 kernel_path: None,
                 initrd_path: None,
                 cmdline: Some("console=ttyAMA0".to_string()),

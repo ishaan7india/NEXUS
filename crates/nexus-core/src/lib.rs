@@ -658,6 +658,7 @@ mod tests {
                 ram_mb: None,
                 disk_gb: None,
                 disk_path: None,
+                iso_path: None,
                 create_disk: false,
                 kernel_path: None,
                 initrd_path: None,

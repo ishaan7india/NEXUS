@@ -27,6 +27,9 @@ pub enum VmCommands {
         disk_gb: Option<u32>,
         #[arg(long)]
         disk: Option<PathBuf>,
+        /// Optional read-only ISO image (attached as virtio-blk for ARM64 live/offline boot media).
+        #[arg(long)]
+        iso: Option<PathBuf>,
         /// Create a new QCOW2 virtual disk image via qemu-img.
         #[arg(long)]
         create_disk: bool,
@@ -124,6 +127,7 @@ pub fn handle_vm(command: VmCommands, core: &NexusCore, as_json: bool) -> Result
             ram_mb,
             disk_gb,
             disk,
+            iso,
             create_disk,
             kernel,
             initrd,
@@ -142,6 +146,7 @@ pub fn handle_vm(command: VmCommands, core: &NexusCore, as_json: bool) -> Result
                     ram_mb,
                     disk_gb,
                     disk_path: disk,
+                    iso_path: iso,
                     create_disk,
                     kernel_path: kernel,
                     initrd_path: initrd,
@@ -171,6 +176,9 @@ pub fn handle_vm(command: VmCommands, core: &NexusCore, as_json: bool) -> Result
                 }
                 if let Some(d) = &rec.disk_path {
                     println!("  Disk:         {d}");
+                }
+                if let Some(i) = &rec.iso_path {
+                    println!("  ISO:          {i}");
                 }
                 if let Some(s) = &rec.serial_log_path {
                     println!("  Serial Log:   {s}");
