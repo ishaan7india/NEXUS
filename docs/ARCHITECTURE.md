@@ -4,7 +4,7 @@
 
 NEXUS is structured into three independent, loosely coupled systems:
 
-1. **NEXUS Studio (`apps/studio`)** — Desktop UI built with Tauri 2, React, TypeScript, and Tailwind CSS. Calls `nexus-core` over Tauri IPC (scheduled for Milestone 3). Contains zero virtualization logic.
+1. **NEXUS Studio (`apps/studio`)** — Desktop UI built with Tauri 2 (`2.13.1`), React 18, TypeScript, and Tailwind CSS. Calls `nexus-core` over 19 typed Tauri IPC commands (`apps/studio/src-tauri/src/commands.rs`) wrapped in `spawn_blocking` so long operations never freeze the UI. Contains zero virtualization logic and zero mock metrics.
 2. **NEXUS Core (`crates/*`)** — Systems backend in Rust (Tokio, Serde, SQLite via `rusqlite`, `sysinfo`, safe process execution). Owns hardware detection, storage safety, VM lifecycle, device persistence, and OS discovery.
 3. **NEXUS OS (`operating-systems/nexus-os`)** — Independent ARM64 Linux-based mobile OS (Milestone 5). Runs inside QEMU as a guest, decoupled from both Studio and Core.
 

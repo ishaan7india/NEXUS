@@ -1,0 +1,81 @@
+import { invoke } from '@tauri-apps/api/core';
+import type {
+  ActivityEntry,
+  AlpineImageInfo,
+  CreateVmPayload,
+  DeviceRecord,
+  DoctorReport,
+  OsEntry,
+  SettingsSnapshot,
+  StorageSummary,
+  SystemReport,
+  VmInspectReport,
+  VmRecord,
+  VmStatusView,
+  VmStopResult,
+} from './types';
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
+async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  if (!isTauriRuntime()) {
+    throw new Error(
+      'NEXUS Studio desktop IPC is unavailable in a plain browser. Launch the Tauri desktop app.',
+    );
+  }
+  return invoke<T>(cmd, args);
+}
+
+export const nexusApi = {
+  getSystemInfo: () => call<SystemReport>('get_system_info'),
+  runDoctor: () => call<DoctorReport>('run_doctor'),
+  getOsCatalog: () => call<OsEntry[]>('get_os_catalog'),
+  getAlpineImageInfo: () => call<AlpineImageInfo>('get_alpine_image_info'),
+  getStorageSummary: () => call<StorageSummary>('get_storage_summary'),
+  getSettingsSnapshot: () => call<SettingsSnapshot>('get_settings_snapshot'),
+  getRecentActivity: (limit = 25) =>
+    call<ActivityEntry[]>('get_recent_activity', { limit }),
+
+  listDevices: () => call<DeviceRecord[]>('list_devices'),
+  listVms: () => call<VmRecord[]>('list_vms'),
+  createVm: (payload: CreateVmPayload) => call<VmRecord>('create_vm', { payload }),
+  inspectVm: (id: string) => call<VmInspectReport>('inspect_vm', { id }),
+  getVmStatus: (id: string) => call<VmStatusView>('get_vm_status', { id }),
+  startVm: (id: string, forceMemory = false) =>
+    call<VmStatusView>('start_vm', { id, forceMemory }),
+  stopVm: (id: string, force = false) => call<VmStopResult>('stop_vm', { id, force }),
+  deleteVm: (id: string, confirmed: boolean, deleteDisk: boolean) =>
+    call<VmRecord>('delete_vm', { id, confirmed, deleteDisk }),
+  getVmLogs: (id: string, lines = 300) =>
+    call<string[]>('get_vm_logs', { id, lines }),
+  clearVmLogs: (id: string, confirmed: boolean) =>
+    call<void>('clear_vm_logs', { id, confirmed }),
+};
+
+export function formatBytes(bytes: number | null | undefined): string {
+  if (bytes === null || bytes === undefined) return '—';
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(1)} KiB`;
+  const mb = kb / 1024;
+  if (mb < 1024) return `${mb.toFixed(1)} MiB`;
+  return `${(mb / 1024).toFixed(2)} GiB`;
+}
+
+export function formatUptime(seconds: number): string {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  if (h > 0) return `${h}h ${m}m ${s}s`;
+  if (m > 0) return `${m}m ${s}s`;
+  return `${s}s`;
+}
+
+export function formatTime(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString();
+}

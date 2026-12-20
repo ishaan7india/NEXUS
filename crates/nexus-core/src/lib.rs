@@ -547,6 +547,135 @@ impl NexusCore {
         let _dev = self.devices.get(id)?;
         Ok(self.devices.recent_activity(Some(id), lines)?)
     }
+
+    pub fn recent_activity(&self, limit: usize) -> Result<Vec<ActivityEntry>, CoreError> {
+        Ok(self.devices.recent_activity(None, limit)?)
+    }
+
+    pub fn qemu_info(&self) -> nexus_vm::QemuInstallation {
+        self.qemu.discover()
+    }
+
+    pub fn alpine_image_info(&self) -> AlpineImageInfo {
+        let base = self.storage.images_dir().join("alpine-arm64");
+        let iso = base.join("alpine-virt-3.25.1-aarch64.iso");
+        let kernel = base.join("boot").join("vmlinuz-virt");
+        let initrd = base.join("boot").join("initramfs-virt");
+        let modloop = base.join("boot").join("modloop-virt");
+        let file_size = |p: &Path| std::fs::metadata(p).ok().map(|m| m.len());
+        let ready = iso.is_file() && kernel.is_file() && initrd.is_file();
+        AlpineImageInfo {
+            version: "3.25.1".to_string(),
+            arch: "aarch64".to_string(),
+            ready,
+            iso_path: iso.is_file().then(|| iso.display().to_string()),
+            iso_bytes: file_size(&iso),
+            kernel_path: kernel.is_file().then(|| kernel.display().to_string()),
+            kernel_bytes: file_size(&kernel),
+            initrd_path: initrd.is_file().then(|| initrd.display().to_string()),
+            initrd_bytes: file_size(&initrd),
+            modloop_path: modloop.is_file().then(|| modloop.display().to_string()),
+            modloop_bytes: file_size(&modloop),
+        }
+    }
+
+    pub fn storage_summary(&self) -> StorageSummary {
+        let report = self.storage.inspect_workspace_storage();
+        StorageSummary {
+            workspace: report,
+            images_bytes: dir_size_bytes(self.storage.images_dir()),
+            vms_bytes: dir_size_bytes(self.storage.vms_dir()),
+            logs_bytes: dir_size_bytes(self.storage.logs_dir()),
+        }
+    }
+
+    pub fn settings_snapshot(&self) -> SettingsSnapshot {
+        let qemu = self.qemu.discover();
+        let storage = self.storage.inspect_workspace_storage();
+        SettingsSnapshot {
+            workspace_root: storage.workspace_root,
+            resolved_backing_path: storage.resolved_backing_path,
+            is_subst_mapped: storage.is_subst_mapped,
+            images_dir: self.storage.images_dir().display().to_string(),
+            vms_dir: self.storage.vms_dir().display().to_string(),
+            logs_dir: self.storage.logs_dir().display().to_string(),
+            database_path: self.config.paths.database_path.clone(),
+            qemu_binary_dir: qemu.binary_dir.map(|p| p.display().to_string()),
+            qemu_aarch64_path: qemu.qemu_system_aarch64.map(|p| p.display().to_string()),
+            qemu_x86_64_path: qemu.qemu_system_x86_64.map(|p| p.display().to_string()),
+            qemu_img_path: qemu.qemu_img.map(|p| p.display().to_string()),
+            qemu_version: qemu.version,
+            qemu_img_version: qemu.qemu_img_version,
+            default_vm_ram_mb: self.config.vm_defaults.ram_mb,
+            max_vm_ram_mb: self.config.vm_defaults.max_ram_mb,
+            default_vm_vcpus: self.config.vm_defaults.vcpus,
+            default_vm_disk_gb: self.config.vm_defaults.disk_gb,
+            min_host_headroom_mb: self.config.vm_defaults.min_host_headroom_mb,
+            max_concurrent_heavy_vms: self.config.host_limits.max_concurrent_heavy_vms,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AlpineImageInfo {
+    pub version: String,
+    pub arch: String,
+    pub ready: bool,
+    pub iso_path: Option<String>,
+    pub iso_bytes: Option<u64>,
+    pub kernel_path: Option<String>,
+    pub kernel_bytes: Option<u64>,
+    pub initrd_path: Option<String>,
+    pub initrd_bytes: Option<u64>,
+    pub modloop_path: Option<String>,
+    pub modloop_bytes: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StorageSummary {
+    pub workspace: nexus_api::StorageReportDto,
+    pub images_bytes: u64,
+    pub vms_bytes: u64,
+    pub logs_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SettingsSnapshot {
+    pub workspace_root: String,
+    pub resolved_backing_path: String,
+    pub is_subst_mapped: bool,
+    pub images_dir: String,
+    pub vms_dir: String,
+    pub logs_dir: String,
+    pub database_path: String,
+    pub qemu_binary_dir: Option<String>,
+    pub qemu_aarch64_path: Option<String>,
+    pub qemu_x86_64_path: Option<String>,
+    pub qemu_img_path: Option<String>,
+    pub qemu_version: Option<String>,
+    pub qemu_img_version: Option<String>,
+    pub default_vm_ram_mb: u64,
+    pub max_vm_ram_mb: u64,
+    pub default_vm_vcpus: u32,
+    pub default_vm_disk_gb: u32,
+    pub min_host_headroom_mb: u64,
+    pub max_concurrent_heavy_vms: u32,
+}
+
+fn dir_size_bytes(dir: &Path) -> u64 {
+    let mut total = 0u64;
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            total = total.saturating_add(dir_size_bytes(&path));
+        } else if let Ok(meta) = entry.metadata() {
+            total = total.saturating_add(meta.len());
+        }
+    }
+    total
 }
 
 pub fn discover_workspace_root() -> PathBuf {

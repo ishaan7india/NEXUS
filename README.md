@@ -11,9 +11,14 @@ NEXUS is a modular desktop platform designed to create, configure, boot, debug, 
 
 ## Current Milestone
 
-**Milestone 2 — First Bootable Virtual Device** (`TESTED` — ready for Milestone 3: NEXUS Studio Tauri IPC)
+**Milestone 3 — NEXUS Studio** (`IN_PROGRESS` — desktop app built, IPC tested, native window launched; interactive GUI click-through on `NEXUS-LINUX-01` awaiting user verification)
 
 Verified guest: **Alpine Linux 3.25.1 (`aarch64`, `Linux 7.3.9-0-virt`, `OpenRC 0.64.3`)** running on **QEMU 11.2.0** (`virt`, `cortex-a57`, `2 vCPU`, `512 MB RAM`, `4 GB QCOW2`, `tcg`).
+
+Launch the desktop app:
+```powershell
+.\apps\studio\src-tauri\target\debug\nexus-studio-tauri.exe
+```
 
 ## Repository Layout
 

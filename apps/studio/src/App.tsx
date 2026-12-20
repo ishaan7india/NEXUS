@@ -1,212 +1,399 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
-  Activity,
-  Box,
-  Cpu,
-  HardDrive,
   Layers,
   LayoutDashboard,
-  Play,
   PlusCircle,
   Settings,
-  Sliders,
   Smartphone,
   Terminal,
 } from 'lucide-react';
-import { STUDIO_ROUTES, type StudioRoute } from './lib/routes';
+import { isTauriRuntime, nexusApi } from './lib/api';
+import type {
+  ActivityEntry,
+  AlpineImageInfo,
+  CreateVmPayload,
+  DoctorReport,
+  OsEntry,
+  SettingsSnapshot,
+  StorageSummary,
+  SystemReport,
+  VmInspectReport,
+  VmRecord,
+} from './lib/types';
+import { ErrorBanner } from './components/Ui';
+import { DashboardPage } from './pages/DashboardPage';
+import { DevicesPage } from './pages/DevicesPage';
+import { CreateDevicePage } from './pages/CreateDevicePage';
+import { OsLibraryPage } from './pages/OsLibraryPage';
+import { DeviceDetailsPage } from './pages/DeviceDetailsPage';
+import { ConsolePage } from './pages/ConsolePage';
+import { SettingsPage } from './pages/SettingsPage';
 
-const ICONS: Record<StudioRoute, typeof LayoutDashboard> = {
-  welcome: Box,
-  dashboard: LayoutDashboard,
-  devices: Smartphone,
-  'create-device': PlusCircle,
-  'device-config': Sliders,
-  emulator: Play,
-  'os-library': Layers,
-  'nexus-os': Cpu,
-  performance: Activity,
-  storage: HardDrive,
-  devtools: Terminal,
-  settings: Settings,
-};
+type Page = 'dashboard' | 'devices' | 'create' | 'os' | 'details' | 'console' | 'settings';
 
-const GROUPS: Array<'Workspace' | 'Platforms' | 'System'> = [
-  'Workspace',
-  'Platforms',
-  'System',
+const NAV: Array<{ id: Page; label: string; icon: typeof LayoutDashboard }> = [
+  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { id: 'devices', label: 'My Devices', icon: Smartphone },
+  { id: 'create', label: 'Create Device', icon: PlusCircle },
+  { id: 'os', label: 'Operating Systems', icon: Layers },
+  { id: 'console', label: 'Console', icon: Terminal },
+  { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
 export default function App() {
-  const [active, setActive] = useState<StudioRoute>('welcome');
-  const current = STUDIO_ROUTES.find((r) => r.id === active) ?? STUDIO_ROUTES[0];
+  const [page, setPage] = useState<Page>('dashboard');
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busyVmId, setBusyVmId] = useState<string | null>(null);
+
+  const [system, setSystem] = useState<SystemReport | null>(null);
+  const [doctor, setDoctor] = useState<DoctorReport | null>(null);
+  const [vms, setVms] = useState<VmRecord[]>([]);
+  const [osCatalog, setOsCatalog] = useState<OsEntry[]>([]);
+  const [alpine, setAlpine] = useState<AlpineImageInfo | null>(null);
+  const [activity, setActivity] = useState<ActivityEntry[]>([]);
+  const [storage, setStorage] = useState<StorageSummary | null>(null);
+  const [settings, setSettings] = useState<SettingsSnapshot | null>(null);
+
+  const [selectedVmId, setSelectedVmId] = useState<string | null>(null);
+  const [inspectReport, setInspectReport] = useState<VmInspectReport | null>(null);
+  const [inspectLoading, setInspectLoading] = useState(false);
+  const [logs, setLogs] = useState<string[]>([]);
+  const [pollMs, setPollMs] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('nexus.pollMs'));
+    return Number.isFinite(saved) && saved >= 0 ? saved : 3000;
+  });
+
+  const handlePollChange = (ms: number) => {
+    setPollMs(ms);
+    localStorage.setItem('nexus.pollMs', String(ms));
+  };
+
+  const showNotice = (msg: string) => {
+    setNotice(msg);
+    setTimeout(() => setNotice((curr) => (curr === msg ? null : curr)), 4500);
+  };
+
+  const refreshAll = useCallback(async () => {
+    if (!isTauriRuntime()) {
+      setLoading(false);
+      setError(
+        'NEXUS Studio is running outside the Tauri desktop runtime. Launch the compiled desktop app to access live NEXUS Core APIs.',
+      );
+      return;
+    }
+    setLoading(true);
+    try {
+      const [sys, doc, vmList, osList, alp, act, stor, cfg] = await Promise.all([
+        nexusApi.getSystemInfo(),
+        nexusApi.runDoctor(),
+        nexusApi.listVms(),
+        nexusApi.getOsCatalog(),
+        nexusApi.getAlpineImageInfo(),
+        nexusApi.getRecentActivity(25),
+        nexusApi.getStorageSummary(),
+        nexusApi.getSettingsSnapshot(),
+      ]);
+      setSystem(sys);
+      setDoctor(doc);
+      setVms(vmList);
+      setOsCatalog(osList);
+      setAlpine(alp);
+      setActivity(act);
+      setStorage(stor);
+      setSettings(cfg);
+      setSelectedVmId((curr) => curr ?? vmList[0]?.id ?? null);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const refreshVmsAndLogs = useCallback(
+    async (vmIdOverride?: string | null) => {
+      if (!isTauriRuntime()) return;
+      const targetId = vmIdOverride ?? selectedVmId;
+      try {
+        const vmList = await nexusApi.listVms();
+        setVms(vmList);
+        if (targetId) {
+          const [logLines, insp] = await Promise.all([
+            nexusApi.getVmLogs(targetId, 400),
+            page === 'details' ? nexusApi.inspectVm(targetId) : Promise.resolve(null),
+          ]);
+          setLogs(logLines);
+          if (insp) setInspectReport(insp);
+        }
+      } catch {
+        // Keep last good state during background poll
+      }
+    },
+    [selectedVmId, page],
+  );
+
+  useEffect(() => {
+    void refreshAll();
+  }, [refreshAll]);
+
+  useEffect(() => {
+    if (!pollMs || !isTauriRuntime()) return;
+    const timer = setInterval(() => {
+      void refreshVmsAndLogs();
+    }, pollMs);
+    return () => clearInterval(timer);
+  }, [pollMs, refreshVmsAndLogs]);
+
+  const openDetails = async (id: string) => {
+    setSelectedVmId(id);
+    setPage('details');
+    setInspectLoading(true);
+    try {
+      const [insp, logLines] = await Promise.all([
+        nexusApi.inspectVm(id),
+        nexusApi.getVmLogs(id, 400),
+      ]);
+      setInspectReport(insp);
+      setLogs(logLines);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setInspectLoading(false);
+    }
+  };
+
+  const openConsole = async (id: string) => {
+    setSelectedVmId(id);
+    setPage('console');
+    try {
+      const logLines = await nexusApi.getVmLogs(id, 400);
+      setLogs(logLines);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const handleStartVm = async (id: string) => {
+    setError(null);
+    setBusyVmId(id);
+    try {
+      const view = await nexusApi.startVm(id, false);
+      showNotice(`Started ${view.name} (${view.state}${view.pid ? `, PID ${view.pid}` : ''}).`);
+      await refreshVmsAndLogs(id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyVmId(null);
+    }
+  };
+
+  const handleStopVm = async (id: string) => {
+    setError(null);
+    setBusyVmId(id);
+    try {
+      const res = await nexusApi.stopVm(id, false);
+      showNotice(res.message);
+      await refreshVmsAndLogs(id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyVmId(null);
+    }
+  };
+
+  const handleDeleteVm = async (id: string, deleteDisk: boolean) => {
+    setError(null);
+    try {
+      const removed = await nexusApi.deleteVm(id, true, deleteDisk);
+      showNotice(
+        `Deleted ${removed.name}${deleteDisk ? ' and its disk image' : ' (disk preserved)'}.`,
+      );
+      if (selectedVmId === id) {
+        setSelectedVmId(null);
+        setInspectReport(null);
+      }
+      await refreshAll();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      throw e;
+    }
+  };
+
+  const handleCreateVm = async (payload: CreateVmPayload) => {
+    const created = await nexusApi.createVm(payload);
+    showNotice(`Created VM ${created.name} (${created.id}).`);
+    await refreshAll();
+    await openDetails(created.id);
+  };
+
+  const handleClearLogs = async () => {
+    if (!selectedVmId) return;
+    await nexusApi.clearVmLogs(selectedVmId, true);
+    setLogs([]);
+    showNotice('Serial console log cleared.');
+  };
+
+  const activeVmCount = vms.filter((v) =>
+    ['starting', 'running', 'booted', 'paused', 'stopping'].includes(v.state.toLowerCase()),
+  ).length;
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-obsidian text-zinc-100">
-      <aside className="flex w-60 shrink-0 flex-col border-r border-hairline bg-surface/90 px-3 py-5">
-        <div className="mb-6 flex items-center gap-2.5 px-2.5">
-          <div className="flex h-7 w-7 items-center justify-center rounded-md border border-accent/40 bg-accent/10 font-mono text-xs font-semibold text-accent">
+      <aside className="flex w-60 shrink-0 flex-col border-r border-hairline bg-[#0c1016] px-3 py-5">
+        <div className="mb-7 flex items-center gap-3 px-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-accent/40 bg-accent/10 font-mono text-sm font-semibold text-accent shadow-[0_0_24px_rgba(110,231,210,0.08)]">
             N
           </div>
           <div>
-            <p className="text-sm font-semibold tracking-[0.14em] text-zinc-100">
-              NEXUS
-            </p>
-            <p className="font-mono text-[10px] uppercase tracking-widest text-zinc-500">
+            <p className="text-sm font-semibold tracking-[0.16em] text-zinc-50">NEXUS</p>
+            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-zinc-500">
               Studio · v0.1.0
             </p>
           </div>
         </div>
 
-        <nav className="flex-1 space-y-5 overflow-y-auto pr-1" aria-label="Studio navigation">
-          {GROUPS.map((group) => (
-            <div key={group}>
-              <p className="mb-1.5 px-2.5 font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-zinc-500">
-                {group}
-              </p>
-              <div className="space-y-0.5">
-                {STUDIO_ROUTES.filter((r) => r.group === group).map((route) => {
-                  const Icon = ICONS[route.id];
-                  const isActive = route.id === active;
-                  return (
-                    <button
-                      key={route.id}
-                      type="button"
-                      onClick={() => setActive(route.id)}
-                      className={`flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-[13px] transition-colors ${
-                        isActive
-                          ? 'bg-elevated text-zinc-100 ring-1 ring-white/10'
-                          : 'text-zinc-400 hover:bg-white/[0.03] hover:text-zinc-200'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2.5 truncate">
-                        <Icon className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
-                        <span className="truncate">{route.label}</span>
-                      </span>
-                      <span className="font-mono text-[9px] uppercase text-zinc-500">
-                        {route.milestone}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
+        <nav className="flex-1 space-y-1" aria-label="Primary navigation">
+          {NAV.map((item) => {
+            const Icon = item.icon;
+            const active =
+              page === item.id || (page === 'details' && item.id === 'devices');
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setPage(item.id)}
+                className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] transition-colors ${
+                  active
+                    ? 'bg-elevated font-medium text-zinc-50 ring-1 ring-white/10'
+                    : 'text-zinc-400 hover:bg-white/[0.03] hover:text-zinc-200'
+                }`}
+              >
+                <Icon
+                  className={`h-4 w-4 shrink-0 ${active ? 'text-accent' : 'text-zinc-500'}`}
+                />
+                <span className="truncate">{item.label}</span>
+                {item.id === 'devices' && activeVmCount > 0 && (
+                  <span className="ml-auto rounded-full bg-accent/15 px-1.5 py-0.5 font-mono text-[10px] text-accent">
+                    {activeVmCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </nav>
 
-        <div className="mt-4 rounded-md border border-hairline bg-obsidian/70 p-2.5">
-          <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
-            Milestone 1 · Foundation
-          </p>
-          <p className="mt-1 text-xs leading-relaxed text-zinc-400">
-            Tauri IPC bridge connects live <code className="text-zinc-200">nexus-core</code> telemetry in Milestone 3.
+        <div className="mt-4 rounded-lg border border-hairline bg-obsidian/80 p-3">
+          <div className="flex items-center justify-between">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+              Backend IPC
+            </span>
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                isTauriRuntime() ? 'bg-emerald-400' : 'bg-amber-400'
+              }`}
+            />
+          </div>
+          <p className="mt-1 text-[11px] leading-relaxed text-zinc-400">
+            {system?.virtualization.qemu_installed
+              ? 'QEMU 11.2.0 connected via nexus-core.'
+              : isTauriRuntime()
+                ? 'Tauri IPC connected.'
+                : 'Browser preview (no IPC).'}
           </p>
         </div>
       </aside>
 
-      <main className="flex flex-1 flex-col overflow-y-auto">
-        <header className="flex items-center justify-between border-b border-hairline px-8 py-4">
-          <div>
-            <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-500">
-              {current.group} · {current.milestone}
-            </p>
-            <h1 className="mt-0.5 text-lg font-medium tracking-tight text-zinc-100">
-              {current.label}
-            </h1>
-          </div>
-          <span className="rounded-full border border-hairline bg-elevated px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-zinc-300">
-            {current.status}
-          </span>
-        </header>
-
-        <section className="mx-auto w-full max-w-4xl flex-1 px-8 py-10">
-          {active === 'welcome' ? <WelcomeView /> : <PlannedView description={current.description} milestone={current.milestone} label={current.label} />}
-        </section>
-      </main>
-    </div>
-  );
-}
-
-function WelcomeView() {
-  const milestones = [
-    { id: 'M1', title: 'Foundation & CLI', state: 'TESTED', detail: 'Rust workspace, SQLite device store, host/WHPX/storage detection, CLI, docs.' },
-    { id: 'M2', title: 'First Virtual Device', state: 'PLANNED', detail: 'QEMU integration booting a genuine ARM64 Linux guest.' },
-    { id: 'M3', title: 'NEXUS Studio IPC', state: 'PLANNED', detail: 'Connect this React/Tauri shell to live nexus-core metrics and device CRUD.' },
-    { id: 'M4', title: 'Android Integration', state: 'PLANNED', detail: 'Official Android SDK, Emulator, AVD, ADB, and APK workflows.' },
-    { id: 'M5', title: 'NEXUS OS', state: 'PLANNED', detail: 'Original ARM64 Linux-based mobile OS, services, UI, and app SDK.' },
-    { id: 'M6', title: 'KaiOS & iOS Sim', state: 'PLANNED', detail: 'Clearly labeled KaiOS dev simulator and iOS UI simulator profiles.' },
-  ];
-
-  return (
-    <div className="space-y-8">
-      <div className="space-y-3">
-        <p className="font-mono text-xs uppercase tracking-[0.2em] text-accent">
-          Universal Mobile Emulation &amp; OS Platform
-        </p>
-        <h2 className="text-3xl font-semibold tracking-tight text-zinc-50">
-          Infrastructure first. Operating systems second.
-        </h2>
-        <p className="max-w-2xl text-sm leading-relaxed text-zinc-400">
-          This desktop shell intentionally does not display fabricated VM metrics or mock emulator frames.
-          Use the <code className="font-mono text-zinc-200">nexus</code> CLI during Milestones 1–2 for live host diagnostics,
-          storage verification, and SQLite-backed device management. Live Tauri IPC integration lands in Milestone 3.
-        </p>
-      </div>
-
-      <div className="rounded-lg border border-hairline bg-surface p-5">
-        <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-500">
-          Active Milestone 1 Commands
-        </p>
-        <pre className="mt-3 overflow-x-auto font-mono text-xs leading-6 text-zinc-200">
-{`cargo run --bin nexus -- system info
-cargo run --bin nexus -- doctor
-cargo run --bin nexus -- os list
-cargo run --bin nexus -- device create --name "Lab ARM64" --os nexus-os
-cargo run --bin nexus -- device list`}
-        </pre>
-      </div>
-
-      <div>
-        <h3 className="mb-3 font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-500">
-          Engineering Roadmap
-        </h3>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {milestones.map((m) => (
-            <div key={m.id} className="rounded-lg border border-hairline bg-surface/70 p-4">
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-xs text-accent">{m.id}</span>
-                <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
-                  {m.state}
-                </span>
+      <main className="flex flex-1 flex-col overflow-hidden">
+        <div className="flex-1 overflow-y-auto px-8 py-7">
+          <div className="mx-auto max-w-6xl space-y-5">
+            {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
+            {notice && (
+              <div className="rounded-lg border border-accent/25 bg-accent/10 px-4 py-2.5 text-xs text-accent">
+                {notice}
               </div>
-              <p className="mt-1.5 text-sm font-medium text-zinc-100">{m.title}</p>
-              <p className="mt-1 text-xs leading-relaxed text-zinc-400">{m.detail}</p>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
+            )}
 
-function PlannedView({
-  label,
-  milestone,
-  description,
-}: {
-  label: string;
-  milestone: string;
-  description: string;
-}) {
-  return (
-    <div className="rounded-lg border border-hairline bg-surface p-8">
-      <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-500">
-        Scheduled for {milestone} · Not wired to backend yet
-      </p>
-      <h2 className="mt-2 text-xl font-medium text-zinc-100">{label}</h2>
-      <p className="mt-2 max-w-xl text-sm leading-relaxed text-zinc-400">{description}</p>
-      <p className="mt-5 text-xs text-zinc-500">
-        Per NEXUS engineering policy, this screen displays no placeholder metrics or simulated controls until the corresponding <code className="text-zinc-300">nexus-core</code> IPC commands are implemented and tested.
-      </p>
+            {page === 'dashboard' && (
+              <DashboardPage
+                system={system}
+                doctor={doctor}
+                vms={vms}
+                osCatalog={osCatalog}
+                alpine={alpine}
+                activity={activity}
+                loading={loading}
+                onRefresh={() => void refreshAll()}
+                onInspectVm={(id) => void openDetails(id)}
+                onOpenConsole={(id) => void openConsole(id)}
+                onNavigate={(p) => setPage(p)}
+              />
+            )}
+
+            {page === 'devices' && (
+              <DevicesPage
+                vms={vms}
+                busyId={busyVmId}
+                loading={loading}
+                onRefresh={() => void refreshAll()}
+                onStart={(id) => void handleStartVm(id)}
+                onStop={(id) => void handleStopVm(id)}
+                onInspect={(id) => void openDetails(id)}
+                onOpenConsole={(id) => void openConsole(id)}
+                onDelete={handleDeleteVm}
+                onCreateNew={() => setPage('create')}
+              />
+            )}
+
+            {page === 'create' && (
+              <CreateDevicePage
+                alpine={alpine}
+                system={system}
+                onCreate={handleCreateVm}
+                onCancel={() => setPage('devices')}
+              />
+            )}
+
+            {page === 'os' && <OsLibraryPage osCatalog={osCatalog} alpine={alpine} />}
+
+            {page === 'details' && (
+              <DeviceDetailsPage
+                report={inspectReport}
+                logs={logs}
+                loading={inspectLoading}
+                busy={busyVmId === selectedVmId}
+                onBack={() => setPage('devices')}
+                onRefresh={() => selectedVmId && void openDetails(selectedVmId)}
+                onStart={(id) => void handleStartVm(id)}
+                onStop={(id) => void handleStopVm(id)}
+                onOpenConsole={(id) => void openConsole(id)}
+              />
+            )}
+
+            {page === 'console' && (
+              <ConsolePage
+                vms={vms}
+                selectedVmId={selectedVmId}
+                logs={logs}
+                autoFollow={pollMs > 0}
+                onSelectVm={(id) => void openConsole(id)}
+                onRefreshLogs={() => void refreshVmsAndLogs()}
+                onClearLogs={handleClearLogs}
+              />
+            )}
+
+            {page === 'settings' && (
+              <SettingsPage
+                settings={settings}
+                storage={storage}
+                pollMs={pollMs}
+                onChangePollMs={handlePollChange}
+              />
+            )}
+          </div>
+        </div>
+      </main>
     </div>
   );
 }

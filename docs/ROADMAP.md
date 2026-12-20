@@ -15,10 +15,13 @@
    - [x] Reproducible official Alpine 3.25.1 ARM64 download/SHA-256 script (`scripts/fetch-alpine-arm64.ps1`)
    - [x] QEMU 11.2.0 installed & verified (`winget install SoftwareFreedomConservancy.QEMU`)
    - [x] Verified real Alpine Linux 3.25.1 ARM64 guest boot, userspace login prompt, graceful QMP shutdown, and restart (`vm-09822b8065` / `NEXUS-LINUX-01`)
-3. **Milestone 3 — NEXUS Studio** (`PLANNED`)
-   - Add `apps/studio/src-tauri` to workspace / build Tauri 2 shell
-   - Expose `nexus-core` operations over Tauri IPC commands
-   - Wire Dashboard, Device Manager, Create Device, Config, Storage, and Settings screens to live data
+3. **Milestone 3 — NEXUS Studio** (`IN_PROGRESS` — pending interactive GUI click-through)
+   - [x] Tauri 2.13.1 IPC backend (`apps/studio/src-tauri`) linking `nexus-core` with 19 typed commands via `spawn_blocking`
+   - [x] Least-privilege capability (`capabilities/default.json`) and generated app icons
+   - [x] Typed frontend API client (`src/lib/api.ts`, `src/lib/types.ts`) and dark design system (`src/components/Ui.tsx`)
+   - [x] 7 live pages: Dashboard, My Devices, 6-step Create Device wizard, Operating Systems, Device Details, read-only Console, Settings
+   - [x] `tsc -b && vite build`, `cargo test --workspace`, `apps/studio/src-tauri` `cargo test` + `cargo build` (0 warnings), native window launch verified
+   - [ ] Manual interactive click-through inside desktop window (`Start` → `Console` → `Stop` on `NEXUS-LINUX-01`)
 4. **Milestone 4 — Android Integration** (`PLANNED`)
    - Official Android SDK / Emulator / AVD backend implementing `VirtualizationBackend`
    - ADB workflows: APK install/remove, launch, shell, logcat, file transfer, screenshot, GPS/battery simulation

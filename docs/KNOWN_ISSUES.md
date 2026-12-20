@@ -23,4 +23,6 @@
 11. **VS Build Tools Not Reported by Default `vswhere` Query**
     - `C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools` is present on disk and Cargo/MSVC linking succeeded cleanly (`find-msvc-tools`).
 12. **Rust Cold Build Takes Several Minutes on 16 GB Host**
-    - Use `$env:CARGO_BUILD_JOBS=2` to preserve RAM headroom. Incremental rebuilds finish quickly.
+    - Use `$env:CARGO_BUILD_JOBS=2` to preserve RAM headroom. Root workspace incremental rebuilds take seconds; `apps/studio/src-tauri` cold Tauri 2 build takes ~17–19 minutes (subsequent rebuilds ~20s).
+13. **Studio Settings View Is Read-Only in Milestone 3**
+    - Displays live paths/limits from `nexus.default.toml` / `nexus.local.toml` and persists only the UI poll interval locally. Editing TOML overrides from the UI can be added in a follow-up.
