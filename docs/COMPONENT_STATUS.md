@@ -15,7 +15,7 @@ Status values: `PLANNED` | `IN_PROGRESS` | `IMPLEMENTED` | `TESTED` | `BLOCKED`
 | NEXUS Studio (React) | `apps/studio` | M3/M4 | `TESTED` | Added `AndroidPage` (SDK setup, AVDs, Logcat, Apps) + Dashboard/Devices badges; `tsc -b && vite build` PASS |
 | NEXUS Studio (Tauri) | `apps/studio/src-tauri` | M3/M4 | `TESTED` | M3 tagged `m3-verified`; added 15 Android IPC commands; `cargo test` + `cargo build` PASS (0 warnings) |
 | QEMU Guest Boot (Alpine ARM64) | `crates/nexus-vm` | M2 | `TESTED` | `NEXUS-LINUX-01` (`vm-09822b8065`) intact & regression-checked (`qcow2 4.00 GB / 0.19 MB`) |
-| Android Runtime (Boot + ADB + APK) | `operating-systems/android` | M4 | `BLOCKED` | Code implemented & unit-tested; **runtime verification awaiting user approval to install JDK 17 + official Android SDK (`~2.5–3.5 GB`) and accept Google SDK license** |
+| Android Runtime (Boot + ADB) | `operating-systems/android` | M4 | `TESTED` | Real Android 15 (API 35, `google_apis;x86_64`) booted in 130s via WHPX (`emulator-5554`), `sys.boot_completed=1`, props/screen/241 pkgs/logcat verified, graceful stop OK; APK install/launch pending test APK |
 | NEXUS OS | `operating-systems/nexus-os` | M5 | `PLANNED` | ARM64 Linux kernel + userspace |
 | KaiOS Module | `operating-systems/kaios` | M6 | `PLANNED` | Development simulator / runtime check |
 | iOS UI Simulator | `operating-systems/ios-simulator` | M6 | `PLANNED` | Non-native UI & navigation preview |

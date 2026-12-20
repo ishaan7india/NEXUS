@@ -11,10 +11,11 @@ NEXUS is a modular desktop platform designed to create, configure, boot, debug, 
 
 ## Current Milestone
 
-**Milestone 4 — Android Integration** (`IN_PROGRESS` — SDK discovery, AVD manager, Emulator supervisor, ADB manager, CLI, Tauri IPC, and Studio UI implemented & unit-tested; **live Android AVD boot & ADB verification blocked pending user approval to install JDK 17 + official Android SDK**)
+**Milestone 4 — Android Integration** (`TESTED` — genuine Android 15 / API 35 booted under WHPX via NEXUS Core, ADB + props + packages + logcat + graceful stop runtime-verified; APK install/launch pending a user-supplied/approved test APK)
 
 Previous verified checkpoint: Git tag **`m3-verified`** (`2fcbc9b`).
-Verified Linux guest: **Alpine Linux 3.25.1 (`aarch64`, `Linux 7.3.9-0-virt`, `OpenRC 0.64.3`)** running on **QEMU 11.2.0** (`virt`, `cortex-a57`, `2 vCPU`, `512 MB RAM`, `4 GB QCOW2`, `tcg`).
+- **Linux Guest (QEMU 11.2.0 / TCG)**: **Alpine Linux 3.25.1 (`aarch64`, `Linux 7.3.9-0-virt`, `OpenRC 0.64.3`)** — `NEXUS-LINUX-01` (`vm-09822b8065`, `512 MB`, `2 vCPU`, `4 GB QCOW2`).
+- **Android Guest (Emulator 37.3.10 / WHPX)**: **Android 15 (API 35, `google_apis;x86_64`)** — `NEXUS_Android_35` (`pixel_6`, `1080x2400 @ 420dpi`, `2048 MB` configured, `6 GB` data).
 
 Launch the desktop app:
 ```powershell

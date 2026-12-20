@@ -21,13 +21,13 @@
    - [x] Typed frontend API client (`src/lib/api.ts`, `src/lib/types.ts`) and dark design system (`src/components/Ui.tsx`)
    - [x] 7 live pages: Dashboard, My Devices, 6-step Create Device wizard, Operating Systems, Device Details, read-only Console, Settings
    - [x] Verified and tagged `m3-verified` (`2fcbc9b`)
-4. **Milestone 4 — Android Integration** (`IN_PROGRESS` — blocked on Android SDK install approval)
+4. **Milestone 4 — Android Integration** (`TESTED` — APK install/launch test pending test APK)
    - [x] Official Android SDK & JDK discovery, AVD manager, Emulator supervisor, typed ADB wrapper (`crates/nexus-os-manager/src/android/`)
    - [x] SQLite migration v4 (`runtime_type`), `nexus-core/src/android_ops.rs` (1-active-guest safeguard), `nexus android` CLI
    - [x] 15 Android Tauri IPC commands + Studio `AndroidPage`, Dashboard status, `QEMU` runtime badge
-   - [x] Official setup script (`scripts/setup-android-sdk.ps1`, license-gated, NOT auto-executed)
-   - [ ] User-approved JDK 17 + Android SDK install (~2.5–3.5 GB + Google SDK License Agreement)
-   - [ ] Runtime verification: create x86_64 AVD, boot with WHPX, verify ADB + device info + APK install/launch + graceful stop
+   - [x] Eclipse Temurin JDK 17 (`17.0.21.1`) + Android SDK API 35 (`emulator 37.3.10`, `adb 1.0.41`, `google_apis;x86_64`) installed & WHPX verified
+   - [x] Runtime verification: created `NEXUS_Android_35`, booted under WHPX (`sys.boot_completed=1` at 130s), verified ADB (`emulator-5554`), Android 15 / API 35 / `1080x2400 @ 420dpi`, 241 packages, logcat, and graceful stop
+   - [ ] Install & launch a legally distributable test APK via `nexus android install`
 5. **Milestone 5 — NEXUS OS** (`PLANNED`)
    - Original ARM64 Linux-based mobile OS, boot splash, startup services, custom mobile shell, system apps, app manifest & SDK
 6. **Milestone 6 — Additional Platforms** (`PLANNED`)

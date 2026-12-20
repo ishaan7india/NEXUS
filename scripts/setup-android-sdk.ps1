@@ -35,10 +35,23 @@ if ($freeGb -lt 10.0) {
     throw "Insufficient free space on ${drive}: ($freeGb GB < 10 GB required)."
 }
 
-# 2. Verify Java
+# 2. Verify Java (refresh PATH / locate newly installed Temurin JDK 17 in same session)
 if (-not (Get-Command java -ErrorAction SilentlyContinue)) {
     Write-Host "Installing Eclipse Temurin JDK 17 via winget..."
     winget install --id EclipseAdoptium.Temurin.17.JDK --exact --accept-package-agreements --accept-source-agreements
+    if ($LASTEXITCODE -ne 0) { throw "JDK 17 installation failed (exit $LASTEXITCODE)." }
+    $machinePath = [System.Environment]::GetEnvironmentVariable("Path", "Machine")
+    $userPath = [System.Environment]::GetEnvironmentVariable("Path", "User")
+    $env:PATH = "$machinePath;$userPath"
+    $jdk = Get-ChildItem "C:\Program Files\Eclipse Adoptium" -Directory -Filter "jdk-17*" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($jdk) {
+        $env:JAVA_HOME = $jdk.FullName
+        $env:PATH = "$($jdk.FullName)\bin;$env:PATH"
+        Write-Host "Using JAVA_HOME=$($env:JAVA_HOME)"
+    }
+}
+if (-not (Get-Command java -ErrorAction SilentlyContinue)) {
+    throw "Java executable still not found on PATH after JDK installation."
 }
 
 # 3. Download official Android command-line tools

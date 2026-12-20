@@ -16,8 +16,12 @@
    - Currently tails `logs/<vm-id>-serial.log` read-only. Interactive UART stdin injection (e.g., via named pipe / TCP chardev) is planned for a follow-up enhancement.
 8. **Alpine Live Mode Requires ISO Media (`--iso`) for Offline Boot**
    - Direct `-kernel vmlinuz-virt -initrd initramfs-virt` without attaching `alpine-virt-3.25.1-aarch64.iso` drops into the initramfs emergency recovery shell (`Mounting boot media: failed`). Attach the verified ISO via `--iso` so Alpine mounts `modloop-virt` and `apks` offline.
-9. **Android SDK / ADB / Emulator / JDK Not Yet Installed (Blocks M4 Runtime Verification)**
-   - Required to create, boot, and test a genuine `x86_64` Android AVD. Use `scripts/setup-android-sdk.ps1 -AcceptLicenses` after user approval (~2.5–3.5 GB download + Google SDK License Agreement). WHPX is already enabled and verified ready for `x86_64` Android Emulator.
+9. **Android Emulator Host RSS Under-Reported (`emulator.exe` Wrapper Process)**
+   - On Windows, `emulator.exe` is a thin launcher (~`13 MB` RSS) that spawns the actual `qemu-system-x86_64.exe` guest process. `query_emulator_host_metrics()` currently inspects the launcher PID, not the child process tree.
+10. **Android Emulator 37.3.10 Raises API 35 `google_apis` RAM to 2560 MB**
+    - Even when `config.ini` and `-memory` specify `2048 MB`, Emulator 37.3.10 logged `INFO | Increasing RAM size to 2560MB`. Ensure `>= 3.0 GB` free host RAM before booting API 35.
+11. **APK Install/Launch Not Yet Runtime-Verified**
+    - `nexus android install` / `apps launch` / `uninstall` are implemented and unit-tested (validation/parsing), but no test APK was installed during initial M4 boot verification.
 10. **WMI Reports `VirtualizationFirmwareEnabled = False`**
     - Caused by active Hyper-V/VBS masking guest-level VT-x flags. `HypervisorPlatform` and `VirtualMachinePlatform` are both enabled and `WinHvPlatform.dll` is present, so WHPX is available for `x86_64` guests.
 11. **VS Build Tools Not Reported by Default `vswhere` Query**
