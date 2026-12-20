@@ -324,8 +324,8 @@ nexus android doctor`}
                     <KeyValueRow label="ADB Serial" value={avd.runtime.serial ?? '—'} mono />
                     {avd.host_process_metrics && (
                       <KeyValueRow
-                        label="Host Emulator Process"
-                        value={`CPU ${avd.host_process_metrics.cpu_percent.toFixed(1)}% · RSS ${avd.host_process_metrics.memory_used_mb} MB`}
+                        label="Host Process Tree"
+                        value={`CPU ${avd.host_process_metrics.cpu_percent.toFixed(1)}% · ${avd.host_process_metrics.memory_used_mb} MB (${avd.host_process_metrics.process_count} proc)`}
                         mono
                       />
                     )}

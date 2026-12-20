@@ -1,38 +1,31 @@
 # Agent Handoff
 
 ## Current Milestone
-**Milestone 4 — Android Integration** (`TESTED` — genuine Android 15 / API 35 booted under WHPX via NEXUS Core, ADB/properties/screen/packages/logcat/shutdown runtime-verified; APK install/launch test pending a user-supplied/approved test APK)
+**Milestone 4 — Android Integration** (`TESTED` / **Complete** — ready for Milestone 5 when authorized)
 
-## Verified Dual-Runtime State
+## Runtime-Verified Dual-OS Platform
 1. **Linux (QEMU 11.2.0 / TCG)**: `NEXUS-LINUX-01` (`vm-09822b8065`, Alpine Linux 3.25.1 `aarch64`, `Linux 7.3.9-0-virt`, `512 MB`, `2 vCPU`, `4 GB QCOW2`, **intact / `STOPPED`**).
-2. **Android (Emulator 37.3.10 / WHPX)**: `NEXUS_Android_35` (`pixel_6`, Android 15 / API 35, `system-images;android-35;google_apis;x86_64`, `1080x2400 @ 420dpi`, `2048 MB` configured, `6 GB` data, **`STOPPED`**).
+2. **Android (Emulator 37.3.10 / WHPX)**: `NEXUS_Android_35` (`pixel_6`, Android 15 / API 35, `system-images;android-35;google_apis;x86_64`, `1080x2400 @ 420dpi`, `2048 MB` configured, `6 GB` data, **intact / `STOPPED`**).
 
-## Installed Android Toolchain
-- **JDK**: Eclipse Temurin `17.0.21.1` (`C:\Program Files\Eclipse Adoptium\jdk-17.0.21.10002-hotspot\bin\java.exe`).
-- **SDK Root**: `C:\Users\ishaa\AppData\Local\Android\Sdk` (Android Studio NOT installed).
-- **Tools**: `commandlinetools` (`sdkmanager.bat`, `avdmanager.bat`), `platform-tools` (`adb 1.0.41`), `emulator 37.3.10`, `platforms;android-35`, `system-images;android-35;google_apis;x86_64`.
-- **Acceleration**: `emulator -accel-check` -> `WHPX(10.0.26300) is installed and usable.` (exit `0`).
-- **Licenses**: Accepted via official `sdkmanager --licenses`.
-- **Storage**: `525.18 GB` free on `C:`/`N:`.
+## Final M4 Validation Evidence
+- **Official FOSS Test APK**: Fossify Calculator `v1.4.0` (`calculator-10-foss-release.apk`, `7,047,681 B`, **GPL-3.0**, official GitHub release `FossifyOrg/Calculator`, **SHA-256 verified**: `7c5443c22d6d62c67dfe80df33ea9161ff0fa440f92590bcb45d7008b57613ed`, stored in gitignored `build/test-apks/`).
+- **Warm WHPX boot**: `STARTING` → `RUNNING` (`5s`) → **`BOOTED` (`10s`, `emulator-5554`)**.
+- **Process-tree memory monitoring fix** (`crates/nexus-os-manager/src/android/emulator.rs`):
+  - Pure BFS `aggregate_process_tree()` sums RSS & CPU across launcher + all descendants with cycle protection.
+  - Live reading during `NEXUS_Android_35` boot: **`Aggregate RSS 1439 MB (launcher 13 MB, 4 proc(s): crashpad_handler.exe, netsimd.exe, qemu-system-x86_64-headless.exe)`** (previously under-reported as `13 MB`).
+  - Existing memory safety thresholds were NOT modified.
+- **APK lifecycle via NEXUS**:
+  - `nexus android install` → `Performing Streamed Install` / `Success`.
+  - `nexus android apps list emulator-5554` → `[ "org.fossify.math" ]`.
+  - `nexus android apps launch emulator-5554 org.fossify.math` → `Events injected: 1`; ADB confirmed `pidof` `2403` and `ACTIVITY org.fossify.math/.activities.MainActivity ... pid=2403`.
+  - `nexus android apps uninstall emulator-5554 org.fossify.math` → `Success`; confirmed removed (`No matching packages found on 'emulator-5554'.`).
+- **Graceful stop**: `nexus android avd stop NEXUS_Android_35` → `STOPPED`, zero leftover `emulator`/`qemu-system-x86_64`/`netsimd` processes.
 
-## Runtime Boot Evidence (`NEXUS_Android_35`)
-- Pre-boot RAM gate passed: **`3,394 MB` free / `16,095 MB` total** (`>= 3,072 MB`).
-- Started via `nexus android avd start NEXUS_Android_35 --no-window` (`PID 33380`).
-- Transitioned honestly: `STARTING` (5s) → `RUNNING` (`emulator-5554`, 10s–125s) → **`BOOTED` (`sys.boot_completed=1`, 130s)**.
-- Emulator 37.3.10 noted: `INFO | Increasing RAM size to 2560MB`.
-- `nexus android adb devices`: `emulator-5554  device  model=sdk_gphone64_x86_64 emu=true`.
-- `nexus android adb info emulator-5554`: `Google sdk_gphone64_x86_64`, `Android 15 (API 35)`, `ABI x86_64`, `Physical size: 1080x2400 / Physical density: 420`, `Boot Done: true`, `Battery: 100% (AC)`.
-- `nexus android apps list emulator-5554 --all`: **`241` packages** returned.
-- `nexus android adb logcat emulator-5554 --lines 15`: live Android system/main logcat lines verified.
-- `nexus android avd stop NEXUS_Android_35`: graceful shutdown -> **`STOPPED`**.
-- `nexus vm list`: `NEXUS-LINUX-01` (`vm-09822b8065`) remained completely intact (`STOPPED`).
+## Test & Build Matrix
+- `cargo test --workspace` (`CARGO_BUILD_JOBS=2`): **42 passed, 0 failed, 0 warnings** (includes 2 new BFS process-tree tests + real `qemu-img` integration test).
+- `apps/studio`: `npm.cmd run build` (`tsc -b && vite build`): **PASS** (`219.71 kB` / `65.49 kB` gzip).
+- `apps/studio/src-tauri`: `cargo test` (**PASS**) + `cargo build` (**PASS, 0 warnings**).
+- CLI regression checks: `vm list`, `vm inspect vm-09822b8065`, `android avd list`, `android avd inspect NEXUS_Android_35`, `os list`: **PASS**.
 
-## Known Limitations
-- `emulator.exe` spawns `qemu-system-x86_64.exe` as a child; current host-metrics query reports the launcher's RSS (`13 MB`), not the full child process tree.
-- Emulator 37.3.10 automatically raised API 35 `google_apis` guest RAM from `2048 MB` to `2560 MB`.
-- APK install/launch (`nexus android install` / `apps launch`) has unit-tested validation but has not yet been executed against a real APK.
-
-## Exact Recommended Next Task
-1. Run one real test APK install/launch/uninstall check via `nexus android install <apk-path>` when a legally distributable APK is available.
-2. Optionally improve `query_emulator_host_metrics()` to sum child process tree RSS (`qemu-system-x86_64.exe` under `emulator.exe`).
-3. Proceed to **Milestone 5 — NEXUS OS** (independent ARM64 Linux-based mobile OS, startup services, custom mobile shell, app framework).
+## Exact Next Task (Do Not Start Automatically)
+- Await authorization to begin **Milestone 5 — NEXUS OS** (independent ARM64 Linux-based mobile OS, startup services, custom mobile shell, app manifest & SDK).

@@ -11,7 +11,7 @@ NEXUS is a modular desktop platform designed to create, configure, boot, debug, 
 
 ## Current Milestone
 
-**Milestone 4 — Android Integration** (`TESTED` — genuine Android 15 / API 35 booted under WHPX via NEXUS Core, ADB + props + packages + logcat + graceful stop runtime-verified; APK install/launch pending a user-supplied/approved test APK)
+**Milestone 4 — Android Integration** (`TESTED` — complete: genuine Android 15 / API 35 WHPX boot, ADB, official FOSS APK install/launch/uninstall, and process-tree memory monitoring all runtime-verified)
 
 Previous verified checkpoint: Git tag **`m3-verified`** (`2fcbc9b`).
 - **Linux Guest (QEMU 11.2.0 / TCG)**: **Alpine Linux 3.25.1 (`aarch64`, `Linux 7.3.9-0-virt`, `OpenRC 0.64.3`)** — `NEXUS-LINUX-01` (`vm-09822b8065`, `512 MB`, `2 vCPU`, `4 GB QCOW2`).

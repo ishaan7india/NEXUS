@@ -361,6 +361,9 @@ export interface EmulatorHostMetrics {
   pid: number;
   cpu_percent: number;
   memory_used_mb: number;
+  launcher_memory_mb: number;
+  process_count: number;
+  child_processes: string[];
   uptime_seconds: number;
 }
 

@@ -60,8 +60,81 @@ impl AndroidRuntimeState {
 pub struct EmulatorHostMetrics {
     pub pid: u32,
     pub cpu_percent: f32,
+    /// Aggregate RSS memory (MB) across the emulator launcher AND all descendant processes
+    /// (including `qemu-system-x86_64.exe`).
     pub memory_used_mb: u64,
+    /// RSS memory (MB) of the `emulator.exe` launcher process alone.
+    pub launcher_memory_mb: u64,
+    /// Total number of processes counted in the tree (1 = launcher only).
+    pub process_count: usize,
+    /// Names of descendant processes included in the aggregate metrics.
+    pub child_processes: Vec<String>,
     pub uptime_seconds: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct ProcessSnapshot {
+    pub pid: u32,
+    pub parent_pid: Option<u32>,
+    pub name: String,
+    pub cpu_percent: f32,
+    pub memory_bytes: u64,
+}
+
+/// Pure BFS aggregator summing CPU and RSS memory for `root_pid` and all descendants.
+pub fn aggregate_process_tree(
+    root_pid: u32,
+    snapshots: &[ProcessSnapshot],
+    uptime_seconds: u64,
+) -> Option<EmulatorHostMetrics> {
+    use std::collections::{HashMap, HashSet, VecDeque};
+
+    let by_pid: HashMap<u32, &ProcessSnapshot> = snapshots.iter().map(|s| (s.pid, s)).collect();
+    let root = by_pid.get(&root_pid)?;
+
+    let mut children_map: HashMap<u32, Vec<u32>> = HashMap::new();
+    for s in snapshots {
+        if let Some(ppid) = s.parent_pid {
+            children_map.entry(ppid).or_default().push(s.pid);
+        }
+    }
+
+    let mut visited = HashSet::new();
+    let mut queue = VecDeque::new();
+    queue.push_back(root_pid);
+    visited.insert(root_pid);
+
+    let mut total_bytes = 0u64;
+    let mut total_cpu = 0.0f32;
+    let mut child_processes = Vec::new();
+
+    while let Some(curr) = queue.pop_front() {
+        if let Some(proc_info) = by_pid.get(&curr) {
+            total_bytes = total_bytes.saturating_add(proc_info.memory_bytes);
+            total_cpu += proc_info.cpu_percent;
+            if curr != root_pid {
+                child_processes.push(proc_info.name.clone());
+            }
+        }
+        if let Some(kids) = children_map.get(&curr) {
+            for &kid in kids {
+                if visited.insert(kid) {
+                    queue.push_back(kid);
+                }
+            }
+        }
+    }
+    child_processes.sort();
+
+    Some(EmulatorHostMetrics {
+        pid: root_pid,
+        cpu_percent: total_cpu,
+        memory_used_mb: total_bytes / (1024 * 1024),
+        launcher_memory_mb: root.memory_bytes / (1024 * 1024),
+        process_count: visited.len(),
+        child_processes,
+        uptime_seconds,
+    })
 }
 
 pub struct AndroidEmulatorManager;
@@ -285,22 +358,29 @@ pub fn query_emulator_host_metrics(
     started_at: Option<DateTime<Utc>>,
 ) -> Option<EmulatorHostMetrics> {
     let mut sys = System::new();
-    let target = Pid::from_u32(pid);
     sys.refresh_processes_specifics(
-        ProcessesToUpdate::Some(&[target]),
+        ProcessesToUpdate::All,
         true,
         ProcessRefreshKind::new().with_cpu().with_memory(),
     );
-    let p = sys.process(target)?;
+    let root_proc = sys.process(Pid::from_u32(pid))?;
     let uptime_seconds = started_at
         .map(|s| (Utc::now() - s).num_seconds().max(0) as u64)
-        .unwrap_or_else(|| p.run_time());
-    Some(EmulatorHostMetrics {
-        pid,
-        cpu_percent: p.cpu_usage(),
-        memory_used_mb: p.memory() / (1024 * 1024),
-        uptime_seconds,
-    })
+        .unwrap_or_else(|| root_proc.run_time());
+
+    let snapshots: Vec<ProcessSnapshot> = sys
+        .processes()
+        .iter()
+        .map(|(p, info)| ProcessSnapshot {
+            pid: p.as_u32(),
+            parent_pid: info.parent().map(Pid::as_u32),
+            name: info.name().to_string_lossy().to_string(),
+            cpu_percent: info.cpu_usage(),
+            memory_bytes: info.memory(),
+        })
+        .collect();
+
+    aggregate_process_tree(pid, &snapshots, uptime_seconds)
 }
 
 fn force_kill_pid(pid: u32) -> Result<(), AndroidError> {
@@ -337,5 +417,76 @@ mod tests {
         assert_eq!(args[1], "Nexus_API35");
         assert!(args.contains(&"2048".to_string()));
         assert!(args.contains(&"-no-snapshot-load".to_string()));
+    }
+
+    #[test]
+    fn aggregates_emulator_process_tree_including_qemu_child() {
+        let mb = 1024 * 1024;
+        let snaps = vec![
+            ProcessSnapshot {
+                pid: 100,
+                parent_pid: Some(1),
+                name: "emulator.exe".to_string(),
+                cpu_percent: 0.5,
+                memory_bytes: 13 * mb,
+            },
+            ProcessSnapshot {
+                pid: 200,
+                parent_pid: Some(100),
+                name: "qemu-system-x86_64.exe".to_string(),
+                cpu_percent: 18.2,
+                memory_bytes: 2680 * mb,
+            },
+            ProcessSnapshot {
+                pid: 300,
+                parent_pid: Some(200),
+                name: "netsimd.exe".to_string(),
+                cpu_percent: 0.8,
+                memory_bytes: 42 * mb,
+            },
+            ProcessSnapshot {
+                pid: 999,
+                parent_pid: Some(1),
+                name: "unrelated.exe".to_string(),
+                cpu_percent: 50.0,
+                memory_bytes: 4000 * mb,
+            },
+        ];
+
+        let agg = aggregate_process_tree(100, &snaps, 60).expect("root exists");
+        assert_eq!(agg.pid, 100);
+        assert_eq!(agg.launcher_memory_mb, 13);
+        assert_eq!(agg.memory_used_mb, 13 + 2680 + 42);
+        assert_eq!(agg.process_count, 3);
+        assert_eq!(
+            agg.child_processes,
+            vec!["netsimd.exe", "qemu-system-x86_64.exe"]
+        );
+        assert!((agg.cpu_percent - 19.5).abs() < 0.01);
+        assert!(aggregate_process_tree(777, &snaps, 10).is_none());
+    }
+
+    #[test]
+    fn process_tree_handles_parent_cycle_safely() {
+        let mb = 1024 * 1024;
+        let snaps = vec![
+            ProcessSnapshot {
+                pid: 10,
+                parent_pid: Some(20),
+                name: "a.exe".to_string(),
+                cpu_percent: 1.0,
+                memory_bytes: 10 * mb,
+            },
+            ProcessSnapshot {
+                pid: 20,
+                parent_pid: Some(10),
+                name: "b.exe".to_string(),
+                cpu_percent: 2.0,
+                memory_bytes: 20 * mb,
+            },
+        ];
+        let agg = aggregate_process_tree(10, &snaps, 5).unwrap();
+        assert_eq!(agg.process_count, 2);
+        assert_eq!(agg.memory_used_mb, 30);
     }
 }

@@ -197,7 +197,15 @@ pub fn handle_android(cmd: AndroidCommands, core: &NexusCore, as_json: bool) -> 
                     println!("  Screen:   {:?}x{:?} @ {:?}dpi", view.info.screen_width, view.info.screen_height, view.info.screen_density);
                     println!("  Serial:   {}", view.runtime.serial.as_deref().unwrap_or("-"));
                     if let Some(m) = &view.host_process_metrics {
-                        println!("  Host Proc: CPU {:.1}% | RSS {} MB | uptime {}s", m.cpu_percent, m.memory_used_mb, m.uptime_seconds);
+                        let children = if m.child_processes.is_empty() {
+                            "none".to_string()
+                        } else {
+                            m.child_processes.join(", ")
+                        };
+                        println!(
+                            "  Host Tree: CPU {:.1}% | Aggregate RSS {} MB (launcher {} MB, {} proc(s): {}) | uptime {}s",
+                            m.cpu_percent, m.memory_used_mb, m.launcher_memory_mb, m.process_count, children, m.uptime_seconds
+                        );
                     }
                     if let Some(w) = &view.memory_warning {
                         println!("  WARNING:  {w}");
