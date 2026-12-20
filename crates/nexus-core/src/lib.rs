@@ -1,4 +1,7 @@
+pub mod android_ops;
 pub mod vm_ops;
+
+pub use android_ops::{AndroidAvdView, AndroidOverview};
 
 use chrono::Utc;
 pub use vm_ops::{CreateVmOptions, VmInspectReport, VmStatusView, VmStopResult};

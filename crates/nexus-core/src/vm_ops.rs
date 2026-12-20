@@ -361,6 +361,24 @@ impl NexusCore {
             }
         }
 
+        // Cross-runtime safeguard: avoid running QEMU VM + Android Emulator simultaneously by default.
+        if !force_memory {
+            let active_android: Vec<String> = self
+                .android_adb()
+                .list_devices()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|d| d.is_emulator && d.state == "device")
+                .map(|d| d.serial)
+                .collect();
+            if !active_android.is_empty() {
+                return Err(CoreError::Config(format!(
+                    "Refusing simultaneous guest launch on 16 GB host: Android emulator(s) active: {}. Stop them first or pass --force-memory.",
+                    active_android.join(", ")
+                )));
+            }
+        }
+
         // 1. Verify QEMU executable is actually installed.
         let qemu_info = self.qemu.discover();
         if !qemu_info.installed {

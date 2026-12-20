@@ -2,6 +2,11 @@ import { invoke } from '@tauri-apps/api/core';
 import type {
   ActivityEntry,
   AlpineImageInfo,
+  AndroidDeviceInfo,
+  AndroidOverview,
+  AndroidRuntimeState,
+  AvdInfo,
+  CreateAvdPayload,
   CreateVmPayload,
   DeviceRecord,
   DoctorReport,
@@ -52,6 +57,32 @@ export const nexusApi = {
     call<string[]>('get_vm_logs', { id, lines }),
   clearVmLogs: (id: string, confirmed: boolean) =>
     call<void>('clear_vm_logs', { id, confirmed }),
+
+  getAndroidOverview: () => call<AndroidOverview>('get_android_overview'),
+  createAndroidAvd: (payload: CreateAvdPayload) =>
+    call<AvdInfo>('create_android_avd', { payload }),
+  startAndroidAvd: (name: string, ramMb?: number, forceMemory = false) =>
+    call<AndroidRuntimeState>('start_android_avd', { name, ramMb, forceMemory }),
+  stopAndroidAvd: (name: string, force = false) =>
+    call<AndroidRuntimeState>('stop_android_avd', { name, force }),
+  deleteAndroidAvd: (name: string, confirmed: boolean) =>
+    call<void>('delete_android_avd', { name, confirmed }),
+  getAndroidDeviceInfo: (serial: string) =>
+    call<AndroidDeviceInfo>('get_android_device_info', { serial }),
+  listAndroidPackages: (serial: string, thirdPartyOnly = true) =>
+    call<string[]>('list_android_packages', { serial, thirdPartyOnly }),
+  installAndroidApk: (serial: string, apkPath: string) =>
+    call<string>('install_android_apk', { serial, apkPath }),
+  uninstallAndroidPackage: (serial: string, pkg: string) =>
+    call<string>('uninstall_android_package', { serial, package: pkg }),
+  launchAndroidApp: (serial: string, pkg: string) =>
+    call<string>('launch_android_app', { serial, package: pkg }),
+  forceStopAndroidApp: (serial: string, pkg: string) =>
+    call<void>('force_stop_android_app', { serial, package: pkg }),
+  getAndroidLogcat: (serial: string, lines = 150, filter?: string) =>
+    call<string[]>('get_android_logcat', { serial, lines, filter }),
+  clearAndroidLogcat: (serial: string) =>
+    call<void>('clear_android_logcat', { serial }),
 };
 
 export function formatBytes(bytes: number | null | undefined): string {

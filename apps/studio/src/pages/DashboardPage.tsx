@@ -10,6 +10,7 @@ import {
 import type {
   ActivityEntry,
   AlpineImageInfo,
+  AndroidOverview,
   DoctorReport,
   OsEntry,
   SystemReport,
@@ -24,6 +25,7 @@ export function DashboardPage({
   vms,
   osCatalog,
   alpine,
+  android,
   activity,
   loading,
   onRefresh,
@@ -36,12 +38,13 @@ export function DashboardPage({
   vms: VmRecord[];
   osCatalog: OsEntry[];
   alpine: AlpineImageInfo | null;
+  android: AndroidOverview | null;
   activity: ActivityEntry[];
   loading: boolean;
   onRefresh: () => void;
   onInspectVm: (id: string) => void;
   onOpenConsole: (id: string) => void;
-  onNavigate: (page: 'devices' | 'create' | 'os' | 'settings') => void;
+  onNavigate: (page: 'devices' | 'create' | 'os' | 'settings' | 'android') => void;
 }) {
   if (loading && !system) {
     return <LoadingState label="Probing host hardware, QEMU, storage, and SQLite state…" />;
@@ -211,10 +214,28 @@ export function DashboardPage({
                 </p>
               </div>
             </div>
+            <div className="flex items-start gap-2.5">
+              <HardDrive className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-500" />
+              <div>
+                <p className="font-medium text-zinc-200">
+                  Android SDK &amp; Emulator
+                </p>
+                <p className="text-zinc-500">
+                  {android?.sdk.ready_for_emulator
+                    ? `Emulator ${android.sdk.emulator_version ?? ''} · ${android.avds.length} AVD(s) · ${android.running_emulators} running`
+                    : 'Not installed (official SDK setup required)'}
+                </p>
+              </div>
+            </div>
             <div className="flex flex-wrap items-center gap-2 pt-2">
               <TagBadge tone={readyPlatforms > 0 ? 'accent' : 'neutral'}>
                 {readyPlatforms} Bootable Runtime{readyPlatforms === 1 ? '' : 's'}
               </TagBadge>
+              <button type="button" onClick={() => onNavigate('android')}>
+                <TagBadge tone={android?.sdk.ready_for_emulator ? 'accent' : 'warn'}>
+                  Android: {android?.sdk.ready_for_emulator ? 'Ready' : 'Setup Req'}
+                </TagBadge>
+              </button>
               {doctor && (
                 <TagBadge
                   tone={

@@ -11,9 +11,10 @@ NEXUS is a modular desktop platform designed to create, configure, boot, debug, 
 
 ## Current Milestone
 
-**Milestone 3 — NEXUS Studio** (`IN_PROGRESS` — desktop app built, IPC tested, native window launched; interactive GUI click-through on `NEXUS-LINUX-01` awaiting user verification)
+**Milestone 4 — Android Integration** (`IN_PROGRESS` — SDK discovery, AVD manager, Emulator supervisor, ADB manager, CLI, Tauri IPC, and Studio UI implemented & unit-tested; **live Android AVD boot & ADB verification blocked pending user approval to install JDK 17 + official Android SDK**)
 
-Verified guest: **Alpine Linux 3.25.1 (`aarch64`, `Linux 7.3.9-0-virt`, `OpenRC 0.64.3`)** running on **QEMU 11.2.0** (`virt`, `cortex-a57`, `2 vCPU`, `512 MB RAM`, `4 GB QCOW2`, `tcg`).
+Previous verified checkpoint: Git tag **`m3-verified`** (`2fcbc9b`).
+Verified Linux guest: **Alpine Linux 3.25.1 (`aarch64`, `Linux 7.3.9-0-virt`, `OpenRC 0.64.3`)** running on **QEMU 11.2.0** (`virt`, `cortex-a57`, `2 vCPU`, `512 MB RAM`, `4 GB QCOW2`, `tcg`).
 
 Launch the desktop app:
 ```powershell

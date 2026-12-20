@@ -1,5 +1,7 @@
+pub mod android_cmd;
 mod vm_cmd;
 
+use android_cmd::{handle_android, AndroidCommands};
 use clap::{Parser, Subcommand};
 use nexus_api::{Architecture, OsType};
 use nexus_core::{init_tracing, NexusCore};
@@ -33,6 +35,11 @@ enum Commands {
     Device {
         #[command(subcommand)]
         command: DeviceCommands,
+    },
+    /// Manage official Android SDK, AVDs, Emulator, and ADB (Milestone 4).
+    Android {
+        #[command(subcommand)]
+        command: AndroidCommands,
     },
     /// Manage QEMU virtual machines (Milestone 2).
     Vm {
@@ -246,6 +253,9 @@ async fn run(cli: Cli, core: &NexusCore) -> Result<(), String> {
             if report.failed > 0 {
                 return Err("doctor reported one or more failing checks".to_string());
             }
+        }
+        Commands::Android { command } => {
+            handle_android(command, core, as_json)?;
         }
         Commands::Vm { command } => {
             handle_vm(command, core, as_json)?;

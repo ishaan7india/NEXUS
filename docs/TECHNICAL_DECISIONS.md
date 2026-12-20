@@ -25,3 +25,11 @@
 ## TD-006: Safe Process Execution & Storage Guards
 - **Context**: Virtualization platforms handle paths, IDs, and disk deletions.
 - **Decision**: Always use explicit argument arrays (`std::process::Command::args`), validate path segments against traversal, resolve `subst` mappings before checking disk space, and require explicit confirmation (`--yes`) plus opt-in (`--delete-storage`) before deleting VM directories.
+
+## TD-007: Separate Android Emulator Orchestration From QEMU Assumptions
+- **Context**: Official Android Emulator uses `avdmanager`, `emulator`, and `adb` (`sys.boot_completed`, `adb emu kill`) rather than QEMU `-kernel`/`-qmp`.
+- **Decision**: Keep Android management in a dedicated, typed `crates/nexus-os-manager/src/android/` layer integrated through `nexus-core/src/android_ops.rs`. Keep AVDs authoritative in `~/.android/avd` rather than duplicating metadata in SQLite, while adding `runtime_type` (migration v4) to `vms`.
+
+## TD-008: One Active Heavy Guest by Default on 16 GB RAM Host
+- **Context**: Running Alpine ARM64 QEMU (`~640 MB`) and an x86_64 Android AVD (`~2.5 GB` with emulator overhead) simultaneously risks exhausting Windows host RAM (`~2.8 GB` free during M4 audit).
+- **Decision**: Enforce a cross-runtime safeguard in `nexus-core` refusing simultaneous QEMU + Android launch unless explicitly overridden with `--force-memory`.

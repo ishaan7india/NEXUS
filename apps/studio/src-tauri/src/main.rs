@@ -1,6 +1,7 @@
 // Prevents an additional console window on Windows in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod android_commands;
 mod commands;
 mod state;
 
@@ -34,6 +35,21 @@ fn main() {
             commands::delete_vm,
             commands::get_vm_logs,
             commands::clear_vm_logs,
+            android_commands::get_android_overview,
+            android_commands::run_android_doctor,
+            android_commands::create_android_avd,
+            android_commands::start_android_avd,
+            android_commands::stop_android_avd,
+            android_commands::delete_android_avd,
+            android_commands::list_adb_devices,
+            android_commands::get_android_device_info,
+            android_commands::list_android_packages,
+            android_commands::install_android_apk,
+            android_commands::uninstall_android_package,
+            android_commands::launch_android_app,
+            android_commands::force_stop_android_app,
+            android_commands::get_android_logcat,
+            android_commands::clear_android_logcat,
         ])
         .run(tauri::generate_context!())
         .expect("error while running NEXUS Studio");

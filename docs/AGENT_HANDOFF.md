@@ -1,31 +1,35 @@
 # Agent Handoff
 
 ## Current Milestone
-**Milestone 3 — NEXUS Studio** (`IN_PROGRESS` — implemented, compiled with 0 warnings, IPC unit-tested, native desktop window launched; **manual GUI click-through on `NEXUS-LINUX-01` pending**)
+**Milestone 4 — Android Integration** (`IN_PROGRESS` — full backend, CLI, Tauri IPC, and Studio UI implemented & tested; **live AVD boot / ADB / APK verification BLOCKED pending user approval to install JDK 17 + official Android SDK**)
 
-## Completed Work (Milestone 3)
-- Added read-only helpers to `crates/nexus-core/src/lib.rs`: `recent_activity`, `qemu_info`, `alpine_image_info`, `storage_summary`, `settings_snapshot`.
-- Built Tauri 2 (`2.13.1`) desktop backend in `apps/studio/src-tauri/` (kept separate from root Cargo workspace per TD-001, linking `nexus-core` directly):
-  - `src/state.rs`: thread-safe `AppState` (`Arc<Mutex<NexusCore>>`).
-  - `src/commands.rs`: 19 typed `#[tauri::command]` handlers using `spawn_blocking` (`get_system_info`, `run_doctor`, `get_os_catalog`, `get_alpine_image_info`, `get_storage_summary`, `get_settings_snapshot`, `get_recent_activity`, `list_devices`, `create_device`, `delete_device`, `list_vms`, `create_vm`, `inspect_vm`, `get_vm_status`, `start_vm`, `stop_vm`, `delete_vm`, `get_vm_logs`, `clear_vm_logs`) + IPC unit test.
-  - `capabilities/default.json`: least-privilege `core:default` permission on window `main`.
-  - `icons/`: minimal generated PNG/ICO app icons.
-- Built dark-first React 18 + TypeScript + Tailwind desktop UI (`apps/studio/src/`):
-  - `lib/types.ts` & `lib/api.ts`: typed Tauri `invoke` client (zero fake fallback data).
-  - `components/Ui.tsx`: cohesive dark design system (`Panel`, `StatTile`, `StateBadge`, `TagBadge`, `Button`, `ErrorBanner`, `LoadingState`, `KeyValueRow`, `ConfirmModal`).
-  - 7 live pages: `DashboardPage`, `DevicesPage`, `CreateDevicePage` (6-step wizard), `OsLibraryPage`, `DeviceDetailsPage` (explicitly separating host QEMU process metrics vs unavailable guest metrics), `ConsolePage` (read-only PL011 stream with honest banner), `SettingsPage`.
-  - Removed obsolete `apps/studio/src/lib/routes.ts`.
+## Baseline Checkpoint
+- Git tag **`m3-verified`** created at **`2fcbc9b`** (`feat(m3): implement NEXUS Studio desktop application`).
+- Existing Linux VM **`NEXUS-LINUX-01` (`vm-09822b8065`)** preserved intact (`STOPPED`, `qcow2 4.00 GiB / 0.19 MiB`).
+
+## Completed Work (Milestone 4 Implementation)
+- `crates/nexus-os-manager/src/android/`:
+  - `mod.rs`: `AndroidError` + re-exports.
+  - `sdk.rs`: `AndroidSdkDiscovery` (`ANDROID_HOME`, `ANDROID_SDK_ROOT`, `%LOCALAPPDATA%\Android\Sdk`, `C:\Android\Sdk`, `N:\NEXUS\sdk\android`, `PATH`), JDK discovery, `source.properties` parsing, `system-images/` scanning, `AndroidDoctorReport` with WHPX check.
+  - `avd.rs`: AVD `.ini` / `config.ini` parser & updater, validated `avdmanager` create (refuses overwrite) & confirmed-only delete.
+  - `adb.rs`: Typed, validated ADB client (`devices -l`, `getprop`, `wm size/density`, `dumpsys battery`, `pm list packages`, `install -r`, `uninstall`, `monkey` launch, `am force-stop`, filtered/clear `logcat`, `push`/`pull`, `ls /sdcard`). Zero unrestricted shell execution.
+  - `emulator.rs`: Detached launch, duplicate detection, PID tracking (`runtime.json`), `sys.boot_completed` verification, `adb emu kill` graceful stop + forced fallback, host-only process metrics.
+- `crates/nexus-device/src/vms.rs`: Idempotent SQLite migration v4 (`runtime_type TEXT NOT NULL DEFAULT 'qemu'`), preserving existing `devices` & `vms`.
+- `crates/nexus-core/src/android_ops.rs` + `vm_ops.rs`: Full Android orchestration + cross-runtime 1-active-guest safeguard (`--force-memory` overrides).
+- `crates/nexus-cli/src/android_cmd.rs`: `nexus android doctor|sdk|avd list/inspect/create/start/stop/delete|adb devices/info/logcat|apps list/uninstall/launch/stop|install|push|pull`.
+- `apps/studio/src-tauri/src/android_commands.rs`: 15 typed Tauri IPC commands wired in `main.rs`.
+- `apps/studio/src/`: Added `pages/AndroidPage.tsx` (SDK setup-required state, diagnostics, AVDs, ADB/Logcat with filter/clear, Applications/APK install/launch/uninstall), Android summary on `DashboardPage`, `QEMU` runtime badge on `DevicesPage`, and `Android` nav item in `App.tsx`.
+- `scripts/setup-android-sdk.ps1`: Official Google/Eclipse Adoptium setup script (license-gated with `-AcceptLicenses`, NOT auto-executed).
 
 ## Tests & Build Results
-- `apps/studio`: `npm.cmd install @tauri-apps/api@^2` + `npm.cmd run build` (`tsc -b && vite build`): **PASS** (0 errors, `203.85 kB` / `61.93 kB` gzip JS).
-- Root workspace: `cargo test --workspace` (`CARGO_BUILD_JOBS=2`): **31 passed, 0 failed, 0 warnings** (includes real `qemu-img` integration test).
-- `nexus` CLI: `cargo build --bin nexus` + regression checks (`vm list`, `vm inspect vm-09822b8065`, `os list`, `device list`): **PASS** (`vm-09822b8065` `NEXUS-LINUX-01` intact, `qcow2 4.00 GiB / 0.19 MiB`).
-- `apps/studio/src-tauri`: `cargo test` (`ipc_state_and_payload_mapping_work_with_isolated_core` **PASS**) + `cargo build` (**0 warnings** after gating `AppState::with_core` with `#[cfg(test)]`).
-- Native desktop launch smoke test: `nexus-studio-tauri.exe` launched cleanly (`Title='NEXUS Studio'`, `43 MB` Rust RSS + WebView2 child processes).
+- `cargo test --workspace` (`CARGO_BUILD_JOBS=2`): **40 passed, 0 failed, 0 warnings** (includes 9 new Android unit tests + real `qemu-img` integration test).
+- `cargo build --bin nexus`: **PASS**.
+- CLI smoke & regression checks: `nexus android doctor` (`WARN`: SDK/JDK/emulator/ADB/images missing; `android.whpx` **`PASS`**), `nexus android sdk`, `nexus android avd list`, `nexus vm list`, `nexus vm inspect vm-09822b8065`, `nexus os list`: **PASS**.
+- `apps/studio`: `npm.cmd run build` (`tsc -b && vite build`): **PASS** (`219.67 kB` / `65.48 kB` gzip).
+- `apps/studio/src-tauri`: `cargo test` (`ipc_state_and_payload_mapping_work_with_isolated_core` **PASS**) + `cargo build` (**PASS, 0 warnings**).
 
-## Honest Verification Boundary
-- Interactive clicking of `Start` / `Console` / `Stop` on `NEXUS-LINUX-01` inside the native WebView2 window was not automated by tool calls. Verify that interactively in the launched **NEXUS Studio** window to mark Milestone 3 `TESTED`.
-
-## Exact Recommended Next Task
-1. In the open **NEXUS Studio** window, inspect Dashboard, My Devices (`NEXUS-LINUX-01`), click **Start**, open **Console**, watch `Welcome to Alpine Linux 3.25` / `localhost login:`, verify host QEMU process metrics in **Device Details**, then click **Stop (QMP)**.
-2. Once confirmed, mark Milestone 3 `TESTED` and begin **Milestone 4 — Android Integration** (Android SDK / Emulator / AVD / ADB backend implementing `VirtualizationBackend`).
+## Blocker / Exact Next Task (Runtime Verification)
+1. Obtain user approval to install **Eclipse Temurin JDK 17** + official **Android SDK** (`commandlinetools`, `platform-tools`, `emulator`, `platforms;android-35`, and ONE `x86_64` system image — choose `default` pure AOSP or `google_apis`, ~2.5–3.5 GB download + Google SDK License Agreement).
+2. Run: `powershell -ExecutionPolicy Bypass -File .\scripts\setup-android-sdk.ps1 -AcceptLicenses -ImageTag default` (or `google_apis`).
+3. Verify: `nexus android doctor`, create one AVD (`2048 MB` RAM), start through `nexus android avd start`, wait for `sys.boot_completed=1` (`BOOTED`), inspect via `adb info`, install & launch a legally distributable test APK, verify package via `nexus android apps list`, and stop gracefully via `nexus android avd stop`.
+4. Only after live boot + ADB + APK execution succeeds, mark Milestone 4 `TESTED` / runtime-verified.

@@ -1,3 +1,5 @@
+pub mod android;
+
 use nexus_api::{Architecture, ExecutionMode, ImplementationStatus, OsEntry, OsType, ToolPresence};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -99,16 +101,20 @@ impl OsManager {
                 os_type: OsType::Android,
                 display_name: "Android".to_string(),
                 execution_mode: ExecutionMode::OfficialEmulator,
-                implementation_status: ImplementationStatus::Planned,
+                implementation_status: if android_ready {
+                    ImplementationStatus::Implemented
+                } else {
+                    ImplementationStatus::Planned
+                },
                 genuine_os_execution: true,
                 default_architecture: Architecture::X86_64,
                 available_locally: android_ready,
                 detected_path: android.sdk_dir.as_ref().map(|p| p.display().to_string()),
                 installed_versions: android.installed_system_images,
                 notes: if android_ready {
-                    "Android SDK detected. Emulator/AVD orchestration scheduled for Milestone 4.".to_string()
+                    "Android SDK, Emulator, and ADB detected and wired through NEXUS Core.".to_string()
                 } else {
-                    "Android SDK / Emulator / ADB not detected. Install official Android SDK Command-Line Tools, Platform-Tools, and Emulator (Milestone 4).".to_string()
+                    "Android SDK / Emulator / ADB not detected. Run scripts/setup-android-sdk.ps1 (after approval) or install Android Studio.".to_string()
                 },
             },
             OsEntry {

@@ -1928,8 +1928,12 @@ dependencies = [
 name = "nexus-os-manager"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "nexus-api",
  "serde",
+ "serde_json",
+ "sysinfo",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -1949,6 +1953,7 @@ dependencies = [
  "nexus-api",
  "nexus-core",
  "nexus-device",
+ "nexus-os-manager",
  "nexus-vm",
  "serde",
  "serde_json",

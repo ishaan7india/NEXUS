@@ -298,3 +298,117 @@ export interface CreateVmPayload {
   enable_user_network: boolean;
   enable_serial_console: boolean;
 }
+
+export interface SystemImageInfo {
+  package_id: string;
+  api_level: string;
+  tag: string;
+  abi: string;
+  path: string;
+}
+
+export interface AndroidSdkDetails {
+  installed: boolean;
+  ready_for_emulator: boolean;
+  sdk_dir: string | null;
+  adb_path: string | null;
+  adb_version: string | null;
+  emulator_path: string | null;
+  emulator_version: string | null;
+  sdkmanager_path: string | null;
+  avdmanager_path: string | null;
+  java_path: string | null;
+  java_version: string | null;
+  installed_platforms: string[];
+  installed_system_images: SystemImageInfo[];
+  avd_names: string[];
+}
+
+export interface AndroidDoctorReport {
+  overall_status: CheckStatus;
+  sdk: AndroidSdkDetails;
+  checks: DoctorCheck[];
+}
+
+export interface AvdInfo {
+  name: string;
+  path: string;
+  api_level: string | null;
+  abi: string | null;
+  tag: string | null;
+  system_image_rel: string | null;
+  device_name: string | null;
+  ram_mb: number | null;
+  disk_size: string | null;
+  screen_width: number | null;
+  screen_height: number | null;
+  screen_density: number | null;
+  gpu_mode: string | null;
+  orientation: string | null;
+}
+
+export interface AndroidRuntimeState {
+  avd_name: string;
+  pid: number | null;
+  serial: string | null;
+  state: string;
+  started_at: string | null;
+  stopped_at: string | null;
+  last_error: string | null;
+}
+
+export interface EmulatorHostMetrics {
+  pid: number;
+  cpu_percent: number;
+  memory_used_mb: number;
+  uptime_seconds: number;
+}
+
+export interface AndroidAvdView {
+  info: AvdInfo;
+  runtime: AndroidRuntimeState;
+  host_process_metrics: EmulatorHostMetrics | null;
+  memory_warning: string | null;
+}
+
+export interface AdbDevice {
+  serial: string;
+  state: string;
+  product: string | null;
+  model: string | null;
+  device: string | null;
+  transport_id: string | null;
+  is_emulator: boolean;
+}
+
+export interface AndroidDeviceInfo {
+  serial: string;
+  model: string | null;
+  manufacturer: string | null;
+  android_version: string | null;
+  api_level: string | null;
+  abi: string | null;
+  screen_size: string | null;
+  screen_density: string | null;
+  boot_completed: boolean;
+  battery: { level: number | null; status: string | null; powered: string | null };
+}
+
+export interface AndroidOverview {
+  sdk: AndroidSdkDetails;
+  doctor: AndroidDoctorReport;
+  avds: AndroidAvdView[];
+  adb_devices: AdbDevice[];
+  running_emulators: number;
+}
+
+export interface CreateAvdPayload {
+  name: string;
+  system_image_package: string;
+  device_profile: string | null;
+  ram_mb: number | null;
+  disk_gb: number | null;
+  screen_width: number | null;
+  screen_height: number | null;
+  screen_density: number | null;
+}

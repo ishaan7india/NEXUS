@@ -153,6 +153,17 @@ impl VmRepository {
         if !has_iso_col {
             conn.execute("ALTER TABLE vms ADD COLUMN iso_path TEXT", [])?;
         }
+        let has_runtime_col: bool = conn
+            .prepare("PRAGMA table_info(vms)")?
+            .query_map([], |r| r.get::<_, String>(1))?
+            .filter_map(Result::ok)
+            .any(|name| name == "runtime_type");
+        if !has_runtime_col {
+            conn.execute(
+                "ALTER TABLE vms ADD COLUMN runtime_type TEXT NOT NULL DEFAULT 'qemu'",
+                [],
+            )?;
+        }
         let now = Utc::now().to_rfc3339();
         conn.execute(
             "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (2, ?1)",
@@ -160,6 +171,10 @@ impl VmRepository {
         )?;
         conn.execute(
             "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (3, ?1)",
+            params![now],
+        )?;
+        conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (4, ?1)",
             params![now],
         )?;
         Ok(())

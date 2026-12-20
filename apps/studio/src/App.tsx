@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  Cpu,
   Layers,
   LayoutDashboard,
   PlusCircle,
@@ -11,6 +12,7 @@ import { isTauriRuntime, nexusApi } from './lib/api';
 import type {
   ActivityEntry,
   AlpineImageInfo,
+  AndroidOverview,
   CreateVmPayload,
   DoctorReport,
   OsEntry,
@@ -28,12 +30,14 @@ import { OsLibraryPage } from './pages/OsLibraryPage';
 import { DeviceDetailsPage } from './pages/DeviceDetailsPage';
 import { ConsolePage } from './pages/ConsolePage';
 import { SettingsPage } from './pages/SettingsPage';
+import { AndroidPage } from './pages/AndroidPage';
 
-type Page = 'dashboard' | 'devices' | 'create' | 'os' | 'details' | 'console' | 'settings';
+type Page = 'dashboard' | 'devices' | 'android' | 'create' | 'os' | 'details' | 'console' | 'settings';
 
 const NAV: Array<{ id: Page; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'devices', label: 'My Devices', icon: Smartphone },
+  { id: 'android', label: 'Android', icon: Cpu },
   { id: 'create', label: 'Create Device', icon: PlusCircle },
   { id: 'os', label: 'Operating Systems', icon: Layers },
   { id: 'console', label: 'Console', icon: Terminal },
@@ -52,6 +56,7 @@ export default function App() {
   const [vms, setVms] = useState<VmRecord[]>([]);
   const [osCatalog, setOsCatalog] = useState<OsEntry[]>([]);
   const [alpine, setAlpine] = useState<AlpineImageInfo | null>(null);
+  const [android, setAndroid] = useState<AndroidOverview | null>(null);
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const [storage, setStorage] = useState<StorageSummary | null>(null);
   const [settings, setSettings] = useState<SettingsSnapshot | null>(null);
@@ -85,12 +90,13 @@ export default function App() {
     }
     setLoading(true);
     try {
-      const [sys, doc, vmList, osList, alp, act, stor, cfg] = await Promise.all([
+      const [sys, doc, vmList, osList, alp, andr, act, stor, cfg] = await Promise.all([
         nexusApi.getSystemInfo(),
         nexusApi.runDoctor(),
         nexusApi.listVms(),
         nexusApi.getOsCatalog(),
         nexusApi.getAlpineImageInfo(),
+        nexusApi.getAndroidOverview(),
         nexusApi.getRecentActivity(25),
         nexusApi.getStorageSummary(),
         nexusApi.getSettingsSnapshot(),
@@ -100,6 +106,7 @@ export default function App() {
       setVms(vmList);
       setOsCatalog(osList);
       setAlpine(alp);
+      setAndroid(andr);
       setActivity(act);
       setStorage(stor);
       setSettings(cfg);
@@ -322,6 +329,7 @@ export default function App() {
                 vms={vms}
                 osCatalog={osCatalog}
                 alpine={alpine}
+                android={android}
                 activity={activity}
                 loading={loading}
                 onRefresh={() => void refreshAll()}
@@ -343,6 +351,15 @@ export default function App() {
                 onOpenConsole={(id) => void openConsole(id)}
                 onDelete={handleDeleteVm}
                 onCreateNew={() => setPage('create')}
+              />
+            )}
+
+            {page === 'android' && (
+              <AndroidPage
+                overview={android}
+                loading={loading}
+                onRefresh={() => void refreshAll()}
+                onNotice={showNotice}
               />
             )}
 

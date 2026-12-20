@@ -42,9 +42,17 @@ All leaf crates depend only on `nexus-api`, keeping compilation modular and prev
 - `console.rs` — Serial log tailing, export, confirmed-only clear, and boot evidence detection (`Welcome to Alpine`, `localhost login:`, etc.).
 - `process.rs` — Detached child-process supervision (`runtime.json` persisted per VM), live OS PID liveness checks, host-side process CPU/RSS metrics (`sysinfo`), and graceful QMP TCP shutdown (`system_powerdown` → `quit` → forced kill fallback).
 
-### Persistence (SQLite Migrations v2 & v3)
+### Persistence (SQLite Migrations v2, v3 & v4)
 
-`crates/nexus-device/src/vms.rs` adds migration version `2` (`vms` table) and idempotent migration version `3` (`iso_path` column for read-only `virtio-blk` offline boot media) to `virtual-machines/nexus.db` while preserving existing `devices` and `activity_log` records.
+`crates/nexus-device/src/vms.rs` adds migration version `2` (`vms` table), idempotent migration version `3` (`iso_path` column for read-only `virtio-blk` offline boot media), and idempotent migration version `4` (`runtime_type TEXT NOT NULL DEFAULT 'qemu'`) to `virtual-machines/nexus.db` while preserving existing `devices` and `vms` records. Android AVDs remain authoritative in `~/.android/avd` rather than being duplicated in SQLite.
+
+### Android Integration Layer (`crates/nexus-os-manager/src/android/`)
+
+- `sdk.rs` — Official Android SDK & JDK discovery (`ANDROID_HOME`, `ANDROID_SDK_ROOT`, `%LOCALAPPDATA%\Android\Sdk`, `C:\Android\Sdk`, `N:\NEXUS\sdk\android`, `PATH`), `source.properties` version parsing, `system-images/` scanning, and `AndroidDoctorReport` with WHPX readiness.
+- `avd.rs` — AVD discovery & `config.ini` parsing/updating, validated `avdmanager` creation (prevents overwrite) and confirmed-only deletion.
+- `emulator.rs` — Detached Android Emulator launch (`-avd`, `-memory`, `-gpu auto`, `-no-boot-anim`), duplicate launch prevention, PID tracking, `sys.boot_completed` boot verification, `adb emu kill` graceful shutdown with forced fallback, and host-only process metrics.
+- `adb.rs` — Typed, validated ADB wrapper (`devices -l`, `getprop`, `wm size/density`, `dumpsys battery`, `pm list packages`, `install -r`, `uninstall`, `monkey` launch, `am force-stop`, filtered/clear `logcat`, `push`/`pull`, `ls /sdcard`). Zero arbitrary unrestricted shell execution.
+- **Cross-runtime safeguard**: `nexus-core` prevents starting QEMU VMs and Android Emulators simultaneously by default on 16 GB RAM hosts (`--force-memory` overrides).
 
 ### Serial Log Behavior
 

@@ -111,6 +111,7 @@ export function DevicesPage({
                   </div>
 
                   <div className="mt-4 flex flex-wrap gap-1.5">
+                    <TagBadge tone="info">QEMU</TagBadge>
                     <TagBadge tone="accent">{osLabel}</TagBadge>
                     <TagBadge>{vm.architecture}</TagBadge>
                     <TagBadge>{vm.machine_type}</TagBadge>

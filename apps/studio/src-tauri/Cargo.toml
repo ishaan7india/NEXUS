@@ -11,6 +11,7 @@ tauri-build = { version = "2", features = [] }
 nexus-api = { path = "../../../crates/nexus-api" }
 nexus-core = { path = "../../../crates/nexus-core" }
 nexus-device = { path = "../../../crates/nexus-device" }
+nexus-os-manager = { path = "../../../crates/nexus-os-manager" }
 nexus-vm = { path = "../../../crates/nexus-vm" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
