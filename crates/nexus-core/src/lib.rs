@@ -1,10 +1,13 @@
+pub mod vm_ops;
+
 use chrono::Utc;
+pub use vm_ops::{CreateVmOptions, VmInspectReport, VmStatusView, VmStopResult};
 use nexus_api::{
     CheckStatus, DoctorCheck, DoctorReport, OsEntry, SystemReport,
 };
 use nexus_device::{
     ActivityEntry, CreateDeviceRequest, DeviceConfigPatch, DeviceError, DeviceRecord,
-    DeviceRepository,
+    DeviceRepository, VmRepository,
 };
 use nexus_hardware::{
     compute_resource_budget, detect_host_hardware, detect_virtualization_capabilities,
@@ -41,8 +44,31 @@ pub struct NexusConfig {
     pub paths: PathsConfig,
     pub host_limits: HostLimitsConfig,
     pub qemu: QemuConfig,
+    #[serde(default)]
+    pub vm_defaults: VmDefaultsConfig,
     pub android: AndroidConfig,
     pub logging: LoggingConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VmDefaultsConfig {
+    pub ram_mb: u64,
+    pub max_ram_mb: u64,
+    pub vcpus: u32,
+    pub disk_gb: u32,
+    pub min_host_headroom_mb: u64,
+}
+
+impl Default for VmDefaultsConfig {
+    fn default() -> Self {
+        Self {
+            ram_mb: 512,
+            max_ram_mb: 1024,
+            vcpus: 2,
+            disk_gb: 4,
+            min_host_headroom_mb: 512,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -68,6 +94,10 @@ pub struct HostLimitsConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QemuConfig {
     pub binary_dir: String,
+    #[serde(default)]
+    pub aarch64_binary: String,
+    #[serde(default)]
+    pub img_binary: String,
     pub preferred_accel_windows: String,
     pub fallback_accel: String,
 }
@@ -104,9 +134,12 @@ impl Default for NexusConfig {
             },
             qemu: QemuConfig {
                 binary_dir: String::new(),
+                aarch64_binary: String::new(),
+                img_binary: String::new(),
                 preferred_accel_windows: "whpx".to_string(),
                 fallback_accel: "tcg".to_string(),
             },
+            vm_defaults: VmDefaultsConfig::default(),
             android: AndroidConfig {
                 sdk_dir: String::new(),
             },
@@ -122,6 +155,7 @@ pub struct NexusCore {
     config: NexusConfig,
     storage: StorageManager,
     devices: DeviceRepository,
+    pub(crate) vms: VmRepository,
     qemu: QemuBackend,
     os_manager: OsManager,
 }
@@ -149,9 +183,14 @@ impl NexusCore {
             workspace_root.join(&config.paths.database_path)
         };
         let devices = DeviceRepository::open(&db_path)?;
+        let vms = VmRepository::open(&db_path)?;
 
         let qemu_dir = (!config.qemu.binary_dir.trim().is_empty())
             .then(|| config.qemu.binary_dir.clone());
+        let qemu_aarch64 = (!config.qemu.aarch64_binary.trim().is_empty())
+            .then(|| config.qemu.aarch64_binary.clone());
+        let qemu_img = (!config.qemu.img_binary.trim().is_empty())
+            .then(|| config.qemu.img_binary.clone());
         let android_dir = (!config.android.sdk_dir.trim().is_empty())
             .then(|| config.android.sdk_dir.clone());
 
@@ -159,7 +198,8 @@ impl NexusCore {
             config,
             storage,
             devices,
-            qemu: QemuBackend::new(qemu_dir),
+            vms,
+            qemu: QemuBackend::with_overrides(qemu_dir, qemu_aarch64, qemu_img),
             os_manager: OsManager::new(android_dir),
         })
     }
@@ -322,6 +362,7 @@ impl NexusCore {
         });
 
         // QEMU check
+        let qemu_info = self.qemu.discover();
         checks.push(DoctorCheck {
             id: "virt.qemu".to_string(),
             category: "virtualization".to_string(),
@@ -339,12 +380,39 @@ impl NexusCore {
                 "QEMU not installed (required for Milestone 2 & NEXUS OS)".to_string()
             },
             detail: if report.virtualization.qemu_installed {
-                format!("Targets: {:?}", report.virtualization.qemu_targets)
+                format!(
+                    "Targets: {:?} | Accels: {:?} | ARM64 on x86_64 uses TCG software emulation (WHPX is x86_64-only).",
+                    report.virtualization.qemu_targets, report.virtualization.qemu_accelerators
+                )
             } else {
-                "Searched PATH, C:\\Program Files\\qemu, and C:\\Program Files (x86)\\qemu.".to_string()
+                "Searched configured overrides, PATH, C:\\Program Files\\qemu, and C:\\Program Files (x86)\\qemu.".to_string()
             },
             remediation: if !report.virtualization.qemu_installed {
                 Some("Install QEMU for Windows (e.g. winget install SoftwareFreedomConservancy.QEMU) and ensure it is on PATH.".to_string())
+            } else {
+                None
+            },
+        });
+
+        checks.push(DoctorCheck {
+            id: "virt.qemu_img".to_string(),
+            category: "virtualization".to_string(),
+            status: if qemu_info.qemu_img.is_some() {
+                CheckStatus::Pass
+            } else {
+                CheckStatus::Warn
+            },
+            summary: if qemu_info.qemu_img.is_some() {
+                format!(
+                    "qemu-img installed ({})",
+                    qemu_info.qemu_img_version.as_deref().unwrap_or("version unknown")
+                )
+            } else {
+                "qemu-img not installed (required for QCOW2 disk management)".to_string()
+            },
+            detail: format!("path={:?}", qemu_info.qemu_img),
+            remediation: if qemu_info.qemu_img.is_none() {
+                Some("Installed together with QEMU (winget install SoftwareFreedomConservancy.QEMU).".to_string())
             } else {
                 None
             },
@@ -574,5 +642,45 @@ mod tests {
 
         core.device_delete(&created.id, true, true).unwrap();
         assert!(core.device_list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn vm_lifecycle_guards_and_persistence_work() {
+        let tmp = tempfile::tempdir().unwrap();
+        let core = NexusCore::open_at(tmp.path().to_path_buf()).unwrap();
+        let vm = core
+            .vm_create(&CreateVmOptions {
+                name: "NEXUS ARM64".to_string(),
+                architecture: nexus_api::Architecture::Arm64,
+                machine_type: None,
+                cpu_model: None,
+                vcpus: None,
+                ram_mb: None,
+                disk_gb: None,
+                disk_path: None,
+                create_disk: false,
+                kernel_path: None,
+                initrd_path: None,
+                cmdline: None,
+                display_backend: None,
+                enable_user_network: true,
+                enable_serial_console: true,
+            })
+            .unwrap();
+
+        assert_eq!(vm.ram_mb, 512);
+        assert_eq!(vm.vcpus, 2);
+        assert_eq!(vm.machine_type, "virt");
+        assert_eq!(vm.state, "created");
+
+        // Starting without QEMU or boot media must return an explicit error.
+        assert!(core.vm_start(&vm.id, false).is_err());
+
+        // Deleting without confirmation must be refused.
+        assert!(core.vm_delete(&vm.id, false, false).is_err());
+        assert_eq!(core.vm_list().unwrap().len(), 1);
+
+        core.vm_delete(&vm.id, true, false).unwrap();
+        assert!(core.vm_list().unwrap().is_empty());
     }
 }

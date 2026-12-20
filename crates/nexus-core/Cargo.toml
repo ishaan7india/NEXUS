@@ -13,6 +13,7 @@ nexus-os-manager.workspace = true
 nexus-storage.workspace = true
 nexus-vm.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 toml.workspace = true

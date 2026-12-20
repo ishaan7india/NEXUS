@@ -2,12 +2,14 @@
 
 1. **Volatile `subst` Drive Mapping (`N:\ => C:\NEXUS`)**
    - `N:\NEXUS` resolves to `C:\NEXUS\NEXUS` on `C:`. A reboot may clear `N:\` unless a logon mapping is configured. `nexus-storage` detects and reports this transparently.
-2. **Low Available Host RAM (~2.3 GB free during initial audit)**
-   - Out of ~16.1 GB total RAM, only ~2.3 GB was free during inspection. Avoid running multiple VMs or large simultaneous builds. `nexus-hardware::compute_resource_budget` emits a warning when free RAM falls below VM target + 2 GB headroom.
+2. **Low Available Host RAM (~842 MB–1.25 GB free during M2 verification; ~2.3 GB during M1)**
+   - Out of ~16.1 GB total RAM, free memory fluctuates heavily. Keep `CARGO_BUILD_JOBS=2`, close unused desktop apps before starting VMs, and use conservative 512 MB ARM64 VM defaults (`vm_defaults` in `configurations/nexus.default.toml`). `nexus-vm::assess_vm_memory` warns or refuses unsafe allocations.
 3. **PowerShell Blocks `npm.ps1`**
    - Default Windows ExecutionPolicy rejects `npm.ps1`. Always use `npm.cmd`.
-4. **QEMU Not Yet Installed**
-   - Required for Milestone 2 (ARM64 Linux guest boot) and Milestone 5 (NEXUS OS).
+4. **QEMU Not Yet Installed (Blocks Live Milestone 2 Guest Boot)**
+   - `SoftwareFreedomConservancy.QEMU` v11.2.0 is available in `winget` (`winget install SoftwareFreedomConservancy.QEMU`), not installed automatically without user approval.
+5. **WHPX Cannot Accelerate ARM64 Guests on x86_64 Windows**
+   - Even with HypervisorPlatform enabled, WHPX only accelerates x86_64 guests. ARM64 Linux guests under QEMU `virt` require TCG software emulation (`-accel tcg`), enforced explicitly by `nexus-vm::effective_acceleration`.
 5. **Android SDK / ADB / Emulator / JDK Not Yet Installed**
    - Required for Milestone 4.
 6. **WMI Reports `VirtualizationFirmwareEnabled = False`**

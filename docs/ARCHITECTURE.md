@@ -33,6 +33,19 @@ All leaf crates depend only on `nexus-api`, keeping compilation modular and prev
 - `get_vm_status()` / `get_vm_metrics()`
 - `create_snapshot()` / `restore_snapshot()`
 
+### Milestone 2 QEMU Engine (`crates/nexus-vm`)
+
+- `discovery.rs` — Multi-source QEMU & `qemu-img` discovery (`binary_dir` / explicit overrides / `PATH` / standard Windows folders) probing `--version`, `-accel help`, `-machine help`, `-cpu help`, and `-display help`.
+- `config.rs` — Strict lifecycle states (`CREATED`, `STARTING`, `RUNNING`, `BOOTED`, `PAUSED`, `STOPPING`, `STOPPED`, `FAILED`) with validated transitions and `assess_vm_memory()` host RAM safeguards (default 512 MB, max 1024 MB, 2 vCPU). `BOOTED` is only set when genuine guest serial output matches boot markers.
+- `disk.rs` — Safe `qemu-img` wrapper (`create`, `info --output=json`, non-shrinking `resize`, `convert`).
+- `args.rs` — Argument-array QEMU command builder (no shell concatenation) with `effective_acceleration()` enforcing TCG for ARM64 guests on x86_64 Windows hosts (WHPX is x86_64-only).
+- `console.rs` — Serial log tailing, export, confirmed-only clear, and boot evidence detection (`Welcome to Alpine`, `localhost login:`, etc.).
+- `process.rs` — Detached child-process supervision (`runtime.json` persisted per VM), live OS PID liveness checks, host-side process CPU/RSS metrics (`sysinfo`), and graceful QMP TCP shutdown (`system_powerdown` → `quit` → forced kill fallback).
+
+### Persistence (SQLite Migration v2)
+
+`crates/nexus-device/src/vms.rs` adds migration version `2` (`vms` table) to `virtual-machines/nexus.db` while preserving existing `devices` and `activity_log` records.
+
 ## Security & Safety Boundaries
 
 - No shell string interpolation (`Command::new` with explicit argument arrays only).

@@ -14,6 +14,7 @@ clap.workspace = true
 nexus-api.workspace = true
 nexus-core.workspace = true
 nexus-device.workspace = true
+nexus-vm.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

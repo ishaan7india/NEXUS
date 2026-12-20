@@ -1,8 +1,11 @@
+mod vm_cmd;
+
 use clap::{Parser, Subcommand};
 use nexus_api::{Architecture, OsType};
 use nexus_core::{init_tracing, NexusCore};
 use nexus_device::{CreateDeviceRequest, DeviceConfigPatch};
 use std::process::ExitCode;
+use vm_cmd::{handle_vm, VmCommands};
 
 #[derive(Parser)]
 #[command(
@@ -30,6 +33,11 @@ enum Commands {
     Device {
         #[command(subcommand)]
         command: DeviceCommands,
+    },
+    /// Manage QEMU virtual machines (Milestone 2).
+    Vm {
+        #[command(subcommand)]
+        command: VmCommands,
     },
     /// List supported operating systems and local runtime availability.
     Os {
@@ -238,6 +246,9 @@ async fn run(cli: Cli, core: &NexusCore) -> Result<(), String> {
             if report.failed > 0 {
                 return Err("doctor reported one or more failing checks".to_string());
             }
+        }
+        Commands::Vm { command } => {
+            handle_vm(command, core, as_json)?;
         }
         Commands::Os {
             command: OsCommands::List,

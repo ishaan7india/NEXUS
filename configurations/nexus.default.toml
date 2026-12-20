@@ -23,8 +23,18 @@ min_host_headroom_ram_mb = 2048
 # Optional explicit directory containing qemu-system-* binaries.
 # Leave empty to search PATH and standard Windows installation folders.
 binary_dir = ""
+aarch64_binary = ""
+img_binary = ""
 preferred_accel_windows = "whpx"
 fallback_accel = "tcg"
+
+[vm_defaults]
+# Conservative ARM64 defaults tuned for a 16 GB Windows 11 host (Milestone 2).
+ram_mb = 512
+max_ram_mb = 1024
+vcpus = 2
+disk_gb = 4
+min_host_headroom_mb = 512
 
 [android]
 # Optional explicit Android SDK path.

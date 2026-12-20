@@ -6,11 +6,15 @@
    - Rust workspace (`nexus-api`, `nexus-storage`, `nexus-hardware`, `nexus-vm`, `nexus-device`, `nexus-os-manager`, `nexus-core`, `nexus-cli`)
    - React + TypeScript + Tailwind + Tauri 2 Studio scaffold
    - Core documentation & multi-agent handoff files
-2. **Milestone 2 — First Virtual Device** (`PLANNED`)
-   - Install QEMU (`winget install SoftwareFreedomConservancy.QEMU`)
-   - Provision minimal bootable ARM64 Linux kernel + initrd/rootfs (from verified official/trusted upstream)
-   - Implement `qemu-img` disk creation, process supervision, serial console logs, and live VM metrics in `nexus-vm`
-   - Success criterion: genuine ARM64 Linux guest boots through `nexus device start`
+2. **Milestone 2 — First Virtual Device** (`IN_PROGRESS` — blocked on QEMU install approval)
+   - [x] Robust QEMU & `qemu-img` discovery (`discovery.rs`)
+   - [x] `qemu-img` QCOW2 disk create/inspect/resize/convert (`disk.rs`)
+   - [x] ARM64 `virt` config, memory safeguards (512 MB default / 1024 MB max), and TCG enforcement (`config.rs`, `args.rs`)
+   - [x] Process supervision, QMP graceful shutdown, distinct `BOOTED` state, and serial console (`process.rs`, `console.rs`)
+   - [x] SQLite v2 `vms` migration, `nexus-core` `vm_*` orchestration, and `nexus vm` CLI commands
+   - [x] Reproducible official Alpine ARM64 download/SHA-256 script (`scripts/fetch-alpine-arm64.ps1`)
+   - [ ] User-approved QEMU installation (`winget install SoftwareFreedomConservancy.QEMU`)
+   - [ ] Verified real Alpine Linux ARM64 guest boot & serial log evidence
 3. **Milestone 3 — NEXUS Studio** (`PLANNED`)
    - Add `apps/studio/src-tauri` to workspace / build Tauri 2 shell
    - Expose `nexus-core` operations over Tauri IPC commands

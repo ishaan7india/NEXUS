@@ -1,4 +1,7 @@
+pub mod vms;
+
 use chrono::{DateTime, Utc};
+pub use vms::{CreateVmRecordRequest, VmRecord, VmRepository, VmStateUpdate};
 use nexus_api::{Architecture, OsType};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -267,6 +270,7 @@ impl DeviceRepository {
             "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (1, ?1)",
             params![now],
         )?;
+        vms::VmRepository::migrate_connection(&conn)?;
         Ok(())
     }
 
