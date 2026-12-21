@@ -1,0 +1,12 @@
+#!/bin/sh
+# S01nexus-boot — Emit early userspace init marker on serial console.
+
+case "$1" in
+    start|"")
+        echo "NEXUS_OS_INIT_START version=0.1.0 arch=$(uname -m) kernel=$(uname -r)"
+        ;;
+    stop)
+        echo "NEXUS_OS_SHUTDOWN_START"
+        ;;
+esac
+exit 0

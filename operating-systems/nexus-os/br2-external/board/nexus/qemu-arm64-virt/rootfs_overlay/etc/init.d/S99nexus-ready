@@ -1,0 +1,18 @@
+#!/bin/sh
+# S99nexus-ready — Emit authoritative userspace boot-complete marker.
+
+COUNT_FILE="/var/lib/nexus/boot-count"
+
+case "$1" in
+    start|"")
+        COUNT="unknown"
+        if [ -f "${COUNT_FILE}" ]; then
+            COUNT="$(cat "${COUNT_FILE}" 2>/dev/null || echo unknown)"
+        fi
+        echo "NEXUS_OS_BOOT_COMPLETE version=0.1.0 arch=$(uname -m) kernel=$(uname -r) boot_count=${COUNT}"
+        ;;
+    stop)
+        echo "NEXUS_OS_SHUTDOWN_COMPLETE"
+        ;;
+esac
+exit 0

@@ -1,0 +1,6 @@
+============================================================
+  NEXUS OS 0.1.0 (Genesis) — ARM64 QEMU virt
+  Independent Linux distribution built for NEXUS (M5.2)
+  Run 'nexus-info' for system and persistence status.
+  Dev note: root login has no password on serial console.
+============================================================

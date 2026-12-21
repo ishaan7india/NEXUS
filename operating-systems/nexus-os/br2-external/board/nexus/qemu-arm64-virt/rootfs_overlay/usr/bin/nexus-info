@@ -1,0 +1,24 @@
+#!/bin/sh
+# nexus-info — Display NEXUS OS identity, kernel, memory, and persistence status.
+
+echo "=== NEXUS OS SYSTEM INFO ==="
+if [ -r /etc/os-release ]; then
+    . /etc/os-release
+    echo "OS:         ${PRETTY_NAME:-NEXUS OS}"
+    echo "ID:         ${ID:-nexus}"
+    echo "Version:    ${VERSION:-0.1.0}"
+    echo "Milestone:  ${NEXUS_MILESTONE:-M5.2}"
+fi
+echo "Hostname:   $(hostname 2>/dev/null || echo unknown)"
+echo "Kernel:     $(uname -r)"
+echo "Arch:       $(uname -m)"
+echo "Uptime:     $(cut -d' ' -f1 /proc/uptime 2>/dev/null || echo unknown)s"
+if [ -f /var/lib/nexus/boot-count ]; then
+    echo "Boot Count: $(cat /var/lib/nexus/boot-count)"
+else
+    echo "Boot Count: (not recorded)"
+fi
+echo "--- Root Filesystem ---"
+df -h / 2>/dev/null || true
+echo "--- Memory ---"
+grep -E '^(MemTotal|MemAvailable|MemFree):' /proc/meminfo 2>/dev/null || true

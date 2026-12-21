@@ -1,0 +1,35 @@
+#!/bin/sh
+# S20nexus-identity — Persist boot counter and log entry on writable ext4 root.
+
+STATE_DIR="/var/lib/nexus"
+COUNT_FILE="${STATE_DIR}/boot-count"
+LOG_FILE="/var/log/nexus-boot.log"
+
+case "$1" in
+    start|"")
+        mkdir -p "${STATE_DIR}" /var/log
+        COUNT=0
+        if [ -f "${COUNT_FILE}" ]; then
+            PREV="$(cat "${COUNT_FILE}" 2>/dev/null || echo 0)"
+            case "${PREV}" in
+                ''|*[!0-9]*) COUNT=0 ;;
+                *) COUNT="${PREV}" ;;
+            esac
+        fi
+        COUNT=$((COUNT + 1))
+        if [ -w "${STATE_DIR}" ]; then
+            echo "${COUNT}" > "${COUNT_FILE}"
+            printf "%s boot_count=%s kernel=%s arch=%s\n" \
+                "$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo unknown)" \
+                "${COUNT}" "$(uname -r)" "$(uname -m)" >> "${LOG_FILE}"
+            sync
+            echo "NEXUS_OS_PERSISTENCE_OK boot_count=${COUNT}"
+        else
+            echo "NEXUS_OS_PERSISTENCE_READONLY"
+        fi
+        ;;
+    stop)
+        sync
+        ;;
+esac
+exit 0

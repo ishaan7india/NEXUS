@@ -1,0 +1,2 @@
+# NEXUS OS out-of-tree Kconfig entry point
+source "$BR2_EXTERNAL_NEXUS_OS_PATH/package/Config.in"

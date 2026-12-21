@@ -1,0 +1,62 @@
+# NEXUS OS 0.1.0 — Minimal Bootable ARM64 QEMU virt defconfig (M5.2)
+# Build inside WSL2 native ext4 (NOT under /mnt/c or N:\):
+#   make -C ~/nexus-build/buildroot O=~/nexus-build/output \
+#        BR2_EXTERNAL=/mnt/c/NEXUS/NEXUS/operating-systems/nexus-os/br2-external \
+#        nexus_qemu_arm64_virt_defconfig
+
+# Architecture & CPU target (matches NEXUS VM default cortex-a57)
+BR2_aarch64=y
+BR2_cortex_a57=y
+
+# Buildroot resource & reproducibility settings (tuned for 16 GB Windows host)
+BR2_DL_DIR="/home/nexus/nexus-build/dl"
+BR2_CCACHE=y
+BR2_CCACHE_DIR="/home/nexus/nexus-build/ccache"
+BR2_JLEVEL=4
+BR2_DOWNLOAD_FORCE_CHECK_HASHES=y
+BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_NEXUS_OS_PATH)/board/nexus/qemu-arm64-virt/patches"
+
+# Toolchain: glibc for long-term Wayland/Mesa/Rust/mobile-stack compatibility
+BR2_TOOLCHAIN_BUILDROOT_GLIBC=y
+BR2_PACKAGE_HOST_LINUX_HEADERS_CUSTOM_6_18=y
+BR2_TOOLCHAIN_BUILDROOT_CXX=y
+
+# System identity & init (BusyBox init, serial PL011 console)
+BR2_TARGET_GENERIC_HOSTNAME="nexus"
+BR2_TARGET_GENERIC_ISSUE="Welcome to NEXUS OS 0.1.0 (ARM64)"
+BR2_INIT_BUSYBOX=y
+BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_DEVTMPFS=y
+BR2_TARGET_GENERIC_ROOT_PASSWD=""
+BR2_SYSTEM_DHCP="eth0"
+BR2_TARGET_GENERIC_GETTY=y
+BR2_TARGET_GENERIC_GETTY_PORT="ttyAMA0"
+BR2_TARGET_GENERIC_GETTY_BAUDRATE_115200=y
+
+# NEXUS OS overlay, post-build identity/permissions, and manifest generator
+BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_NEXUS_OS_PATH)/board/nexus/qemu-arm64-virt/rootfs_overlay"
+BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_NEXUS_OS_PATH)/board/nexus/qemu-arm64-virt/post-build.sh"
+BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_NEXUS_OS_PATH)/board/nexus/qemu-arm64-virt/post-image.sh"
+
+# Linux kernel 6.18.7 (official kernel.org tarball verified via linux.hash)
+BR2_LINUX_KERNEL=y
+BR2_LINUX_KERNEL_CUSTOM_VERSION=y
+BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="6.18.7"
+BR2_LINUX_KERNEL_USE_CUSTOM_CONFIG=y
+BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE="$(BR2_EXTERNAL_NEXUS_OS_PATH)/board/nexus/qemu-arm64-virt/linux.config"
+BR2_LINUX_KERNEL_NEEDS_HOST_OPENSSL=y
+BR2_LINUX_KERNEL_IMAGE=y
+
+# Lightweight persistent writable ext4 root filesystem
+BR2_TARGET_ROOTFS_EXT2=y
+BR2_TARGET_ROOTFS_EXT2_4=y
+BR2_TARGET_ROOTFS_EXT2_LABEL="NEXUS_ROOT"
+BR2_TARGET_ROOTFS_EXT2_SIZE="256M"
+# BR2_TARGET_ROOTFS_TAR is not set
+
+# Essential filesystem utilities for writable ext4 maintenance
+BR2_PACKAGE_E2FSPROGS=y
+BR2_PACKAGE_E2FSPROGS_FSCK=y
+BR2_PACKAGE_E2FSPROGS_RESIZE2FS=y
+
+# Host QEMU intentionally NOT built here — NEXUS uses Windows QEMU 11.2.0
+# BR2_PACKAGE_HOST_QEMU is not set
