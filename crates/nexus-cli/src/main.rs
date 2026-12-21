@@ -71,6 +71,11 @@ enum SystemCommands {
 enum OsCommands {
     /// List operating system targets and honest execution modes.
     List,
+    /// Inspect discovered NEXUS OS manifest images (with optional SHA-256 verification).
+    NexusOs {
+        #[arg(long)]
+        verify: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -260,27 +265,56 @@ async fn run(cli: Cli, core: &NexusCore) -> Result<(), String> {
         Commands::Vm { command } => {
             handle_vm(command, core, as_json)?;
         }
-        Commands::Os {
-            command: OsCommands::List,
-        } => {
-            let entries = core.os_list();
-            if as_json {
-                print_json(&entries)?;
-            } else {
-                println!("{:<15} {:<24} {:<12} {:<8} {}", "OS", "MODE", "STATUS", "GENUINE", "LOCAL");
-                println!("{}", "-".repeat(78));
-                for e in entries {
-                    println!(
-                        "{:<15} {:<24} {:<12} {:<8} {}",
-                        e.os_type,
-                        e.execution_mode,
-                        e.implementation_status,
-                        if e.genuine_os_execution { "yes" } else { "sim" },
-                        if e.available_locally { "ready" } else { "missing" }
-                    );
+        Commands::Os { command } => match command {
+            OsCommands::List => {
+                let entries = core.os_list();
+                if as_json {
+                    print_json(&entries)?;
+                } else {
+                    println!("{:<15} {:<24} {:<12} {:<8} {}", "OS", "MODE", "STATUS", "GENUINE", "LOCAL");
+                    println!("{}", "-".repeat(78));
+                    for e in entries {
+                        println!(
+                            "{:<15} {:<24} {:<12} {:<8} {}",
+                            e.os_type,
+                            e.execution_mode,
+                            e.implementation_status,
+                            if e.genuine_os_execution { "yes" } else { "sim" },
+                            if e.available_locally { "ready" } else { "missing" }
+                        );
+                    }
                 }
             }
-        }
+            OsCommands::NexusOs { verify } => {
+                let images = core.nexus_os_images(verify);
+                if as_json {
+                    print_json(&images)?;
+                } else if images.is_empty() {
+                    println!("No NEXUS OS manifest images discovered under images/nexus-os/.");
+                } else {
+                    for img in images {
+                        println!(
+                            "{} {} ({}) — {} / {} / {} | kernel={} | verified={} (checksums_checked={})",
+                            img.manifest.os_name,
+                            img.manifest.version,
+                            img.manifest.codename,
+                            img.manifest.architecture,
+                            img.manifest.machine_type,
+                            img.manifest.cpu_model,
+                            img.manifest.kernel_version,
+                            img.verified,
+                            img.checksums_checked
+                        );
+                        println!("  Manifest: {}", img.manifest_path.display());
+                        println!("  Kernel:   {}", img.kernel_path.display());
+                        println!("  Rootfs:   {}", img.rootfs_path.display());
+                        if let Some(err) = &img.verification_error {
+                            println!("  Error:    {err}");
+                        }
+                    }
+                }
+            }
+        },
         Commands::Device { command } => match command {
             DeviceCommands::List => {
                 let devices = core.device_list().map_err(|e| e.to_string())?;

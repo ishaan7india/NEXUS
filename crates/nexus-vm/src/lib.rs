@@ -10,7 +10,7 @@ pub use config::{
     assess_vm_memory, default_boot_markers, BackendCapabilities, MemoryAssessment, MemoryDecision,
     VmConfig, VmError, VmId, VmMetrics, VmSpec, VmState, VmStatus,
 };
-pub use console::{clear_log, detect_boot_evidence, export_log, read_log_all_lossy, read_log_tail, BootEvidence};
+pub use console::{clear_log, detect_boot_evidence, export_log, latest_run_slice, read_log_all_lossy, read_log_tail, BootEvidence};
 pub use discovery::{
     parse_qemu_accel_help, parse_qemu_cpu_help, parse_qemu_display_help, parse_qemu_machine_help,
     QemuDiscovery, QemuInstallation,

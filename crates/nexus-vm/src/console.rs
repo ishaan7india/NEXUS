@@ -9,6 +9,19 @@ pub struct BootEvidence {
     pub matched_line: String,
 }
 
+/// Returns only the serial output emitted after the most recent NEXUS VM start header.
+/// Prevents a reboot from falsely matching boot evidence from a previous boot session.
+pub fn latest_run_slice(content: &str) -> &str {
+    const MARKER: &str = "--- NEXUS VM ";
+    let Some(idx) = content.rfind(MARKER) else {
+        return content;
+    };
+    match content[idx..].find('\n') {
+        Some(nl) => &content[idx + nl + 1..],
+        None => "",
+    }
+}
+
 /// Scans serial console output for genuine guest boot completion evidence.
 /// A spawned QEMU process alone MUST NEVER be reported as BOOTED.
 pub fn detect_boot_evidence(content: &str, markers: &[String]) -> Option<BootEvidence> {
@@ -121,5 +134,16 @@ mod tests {
 
         clear_log(&log, true).unwrap();
         assert_eq!(std::fs::read_to_string(&log).unwrap(), "");
+    }
+
+    #[test]
+    fn latest_run_slice_prevents_stale_boot_marker_on_reboot() {
+        let log = "\n--- NEXUS VM vm-1 START (2026-12-21T16:00:00Z) ---\nNEXUS_OS_BOOT_COMPLETE version=0.1.0 boot_count=1\n\n--- NEXUS VM vm-1 START (2026-12-21T16:05:00Z) ---\n[    0.000000] Booting Linux\n";
+        let markers = default_boot_markers();
+        assert!(detect_boot_evidence(latest_run_slice(log), &markers).is_none());
+
+        let log_booted = format!("{log}NEXUS_OS_BOOT_COMPLETE version=0.1.0 boot_count=2\n");
+        let ev = detect_boot_evidence(latest_run_slice(&log_booted), &markers).unwrap();
+        assert!(ev.matched_line.contains("boot_count=2"));
     }
 }

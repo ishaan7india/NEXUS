@@ -98,6 +98,10 @@ pub fn build_qemu_args(config: &VmConfig) -> Result<Vec<String>, VmError> {
             .extension()
             .and_then(|e| e.to_str())
             .map(|e| e.to_ascii_lowercase())
+            .map(|e| match e.as_str() {
+                "ext4" | "ext2" | "img" => "raw".to_string(),
+                other => other.to_string(),
+            })
             .filter(|e| matches!(e.as_str(), "qcow2" | "raw" | "vdi" | "vmdk" | "vhdx"))
             .unwrap_or_else(|| "qcow2".to_string());
         args.push("-drive".to_string());
@@ -142,17 +146,36 @@ pub fn build_qemu_args(config: &VmConfig) -> Result<Vec<String>, VmError> {
     }
 
     if config.enable_serial_console {
-        args.push("-serial".to_string());
-        if let Some(log_path) = &config.serial_log_path {
-            let log_str = log_path.display().to_string();
-            if log_str.contains(',') {
-                return Err(VmError::InvalidConfig(format!(
-                    "serial log path cannot contain commas: '{log_str}'"
-                )));
+        if let Some(serial_port) = config.serial_port {
+            let mut chardev = format!(
+                "socket,id=ser0,host=127.0.0.1,port={serial_port},server=on,wait=off"
+            );
+            if let Some(log_path) = &config.serial_log_path {
+                let log_str = log_path.display().to_string();
+                if log_str.contains(',') {
+                    return Err(VmError::InvalidConfig(format!(
+                        "serial log path cannot contain commas: '{log_str}'"
+                    )));
+                }
+                chardev.push_str(&format!(",logfile={log_str},logappend=on"));
             }
-            args.push(format!("file:{log_str}"));
+            args.push("-chardev".to_string());
+            args.push(chardev);
+            args.push("-serial".to_string());
+            args.push("chardev:ser0".to_string());
         } else {
-            args.push("stdio".to_string());
+            args.push("-serial".to_string());
+            if let Some(log_path) = &config.serial_log_path {
+                let log_str = log_path.display().to_string();
+                if log_str.contains(',') {
+                    return Err(VmError::InvalidConfig(format!(
+                        "serial log path cannot contain commas: '{log_str}'"
+                    )));
+                }
+                args.push(format!("file:{log_str}"));
+            } else {
+                args.push("stdio".to_string());
+            }
         }
     }
 
@@ -205,5 +228,18 @@ mod tests {
         let mut cfg = VmConfig::default_arm64();
         cfg.disk_path = Some(PathBuf::from("bad,disk.qcow2"));
         assert!(build_qemu_args(&cfg).is_err());
+    }
+
+    #[test]
+    fn maps_ext4_rootfs_to_raw_and_supports_serial_socket() {
+        let mut cfg = VmConfig::default_arm64();
+        cfg.disk_path = Some(PathBuf::from("N:\\NEXUS\\images\\vm-genesis.ext4"));
+        cfg.serial_log_path = Some(PathBuf::from("N:\\NEXUS\\logs\\vm-genesis-serial.log"));
+        cfg.serial_port = Some(5555);
+        let args = build_qemu_args(&cfg).unwrap();
+        assert!(args.iter().any(|a| a.contains("format=raw")));
+        assert!(args.contains(&"-chardev".to_string()));
+        assert!(args.iter().any(|a| a.contains("port=5555") && a.contains("logappend=on")));
+        assert!(args.contains(&"chardev:ser0".to_string()));
     }
 }

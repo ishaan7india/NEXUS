@@ -137,6 +137,7 @@ impl NexusCore {
             cpu_model: cpu_model.clone(),
             disk_size_gb: disk_gb,
             serial_log_path: None,
+            serial_port: None,
             qmp_port: None,
             boot_markers: default_boot_markers(),
             host_arch: std::env::consts::ARCH.to_string(),
@@ -209,7 +210,7 @@ impl NexusCore {
         Ok(())
     }
 
-    fn record_to_vm_config(&self, rec: &VmRecord, qmp_port: Option<u16>) -> VmConfig {
+    fn record_to_vm_config(&self, rec: &VmRecord, qmp_port: Option<u16>, serial_port: Option<u16>) -> VmConfig {
         VmConfig {
             arch: rec.architecture,
             vcpus: rec.vcpus,
@@ -227,13 +228,14 @@ impl NexusCore {
             cpu_model: rec.cpu_model.clone(),
             disk_size_gb: rec.disk_gb,
             serial_log_path: rec.serial_log_path.as_ref().map(PathBuf::from),
+            serial_port,
             qmp_port,
             boot_markers: default_boot_markers(),
             host_arch: std::env::consts::ARCH.to_string(),
         }
     }
 
-    fn reconcile_vm_record(&self, rec: &VmRecord) -> Result<VmStatusView, CoreError> {
+    pub(crate) fn reconcile_vm_record(&self, rec: &VmRecord) -> Result<VmStatusView, CoreError> {
         let vm_dir = self.storage.resolve_vm_dir(&rec.id)?;
         let rt_path = QemuBackend::runtime_path(&vm_dir);
         let Some(mut rt) = VmRuntimeState::load(&rt_path)? else {
@@ -466,7 +468,14 @@ impl NexusCore {
         let _ = std::fs::write(&stderr_log, b"");
 
         let qmp_port = allocate_local_qmp_port()?;
-        let mut cfg = self.record_to_vm_config(&rec, Some(qmp_port));
+        // Direct-kernel writable-disk guests (e.g. NEXUS OS) expose a localhost serial TCP socket
+        // while still appending all output to serial_log_path; ISO-backed Alpine stays on file:.
+        let serial_port = if rec.enable_serial_console && rec.iso_path.is_none() && rec.disk_path.is_some() {
+            Some(allocate_local_qmp_port()?)
+        } else {
+            None
+        };
+        let mut cfg = self.record_to_vm_config(&rec, Some(qmp_port), serial_port);
         cfg.serial_log_path = Some(serial_log.clone());
         let args = build_qemu_args(&cfg)?;
 
@@ -478,6 +487,7 @@ impl NexusCore {
             program: target_bin.display().to_string(),
             state: VmState::Starting,
             qmp_port: Some(qmp_port),
+            serial_port,
             serial_log_path: Some(serial_log.clone()),
             stderr_log_path: Some(stderr_log),
             started_at: Some(now),

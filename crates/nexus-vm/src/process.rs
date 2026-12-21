@@ -1,5 +1,5 @@
 use crate::config::{VmError, VmMetrics, VmState};
-use crate::console::{detect_boot_evidence, read_log_all_lossy};
+use crate::console::{detect_boot_evidence, latest_run_slice, read_log_all_lossy};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::fs::OpenOptions;
@@ -25,6 +25,8 @@ pub struct VmRuntimeState {
     pub program: String,
     pub state: VmState,
     pub qmp_port: Option<u16>,
+    #[serde(default)]
+    pub serial_port: Option<u16>,
     pub serial_log_path: Option<PathBuf>,
     pub stderr_log_path: Option<PathBuf>,
     pub started_at: Option<DateTime<Utc>>,
@@ -146,7 +148,7 @@ pub fn reconcile_runtime(runtime: &mut VmRuntimeState, boot_markers: &[String]) 
     if let Some(serial_path) = &runtime.serial_log_path {
         if runtime.boot_evidence.is_none() {
             if let Ok(content) = read_log_all_lossy(serial_path) {
-                if let Some(ev) = detect_boot_evidence(&content, boot_markers) {
+                if let Some(ev) = detect_boot_evidence(latest_run_slice(&content), boot_markers) {
                     runtime.boot_evidence = Some(ev.matched_line);
                     runtime.boot_detected_at = Some(Utc::now());
                 }
@@ -327,6 +329,7 @@ mod tests {
             program: "qemu-system-aarch64".to_string(),
             state: VmState::Running,
             qmp_port: Some(4444),
+            serial_port: None,
             serial_log_path: None,
             stderr_log_path: None,
             started_at: Some(Utc::now()),
@@ -372,6 +375,7 @@ mod tests {
             program: prog.display().to_string(),
             state: VmState::Starting,
             qmp_port: None,
+            serial_port: None,
             serial_log_path: Some(stdout_log),
             stderr_log_path: Some(stderr_log),
             started_at: Some(Utc::now()),
@@ -409,6 +413,7 @@ mod tests {
             program: "qemu-system-aarch64".to_string(),
             state: VmState::Starting,
             qmp_port: None,
+            serial_port: None,
             serial_log_path: None,
             stderr_log_path: Some(stderr_log),
             started_at: Some(Utc::now()),

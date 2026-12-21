@@ -1,6 +1,6 @@
 use clap::Subcommand;
 use nexus_api::Architecture;
-use nexus_core::{CreateVmOptions, NexusCore};
+use nexus_core::{CreateNexusOsVmOptions, CreateVmOptions, NexusCore};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -41,10 +41,21 @@ pub enum VmCommands {
         cmdline: Option<String>,
         #[arg(long)]
         display: Option<String>,
+        /// Provision directly from a checksum-verified NEXUS OS manifest version (e.g. 0.1.0).
+        #[arg(long)]
+        from_nexus_os: Option<String>,
         #[arg(long)]
         no_net: bool,
         #[arg(long)]
         no_serial: bool,
+    },
+    /// Send a command to a running VM's managed localhost serial console and print output.
+    SerialExec {
+        vm_id: String,
+        #[arg(long)]
+        cmd: String,
+        #[arg(long, default_value_t = 3)]
+        wait_secs: u64,
     },
     /// Start a virtual machine as a managed QEMU child process.
     Start {
@@ -133,11 +144,20 @@ pub fn handle_vm(command: VmCommands, core: &NexusCore, as_json: bool) -> Result
             initrd,
             cmdline,
             display,
+            from_nexus_os,
             no_net,
             no_serial,
         } => {
-            let rec = core
-                .vm_create(&CreateVmOptions {
+            let rec = if let Some(ver) = from_nexus_os {
+                core.nexus_os_create_vm(&CreateNexusOsVmOptions {
+                    name,
+                    version: Some(ver),
+                    vcpus,
+                    ram_mb,
+                })
+                .map_err(|e| e.to_string())?
+            } else {
+                core.vm_create(&CreateVmOptions {
                     name,
                     architecture: arch,
                     machine_type: machine,
@@ -155,7 +175,8 @@ pub fn handle_vm(command: VmCommands, core: &NexusCore, as_json: bool) -> Result
                     enable_user_network: !no_net,
                     enable_serial_console: !no_serial,
                 })
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| e.to_string())?
+            };
             if as_json {
                 print_json(&rec)?;
             } else {
@@ -339,6 +360,16 @@ pub fn handle_vm(command: VmCommands, core: &NexusCore, as_json: bool) -> Result
             println!("Streaming serial console for '{vm_id}' ({})", path.display());
             println!("Note: read-only detached serial stream; press Ctrl+C to detach (VM keeps running).");
             follow_log_file(&path, 80)?;
+        }
+        VmCommands::SerialExec {
+            vm_id,
+            cmd,
+            wait_secs,
+        } => {
+            let out = core
+                .vm_serial_send(&vm_id, &cmd, wait_secs)
+                .map_err(|e| e.to_string())?;
+            print!("{out}");
         }
         VmCommands::Delete {
             vm_id,

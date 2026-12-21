@@ -29,8 +29,17 @@
    - [x] Runtime verification: created `NEXUS_Android_35`, booted under WHPX (`sys.boot_completed=1`), verified ADB (`emulator-5554`), Android 15 / API 35 / `1080x2400 @ 420dpi`, 241 packages, logcat, and graceful stop
    - [x] APK validation: installed, verified, launched (`MainActivity` PID verified), and uninstalled official Fossify Calculator v1.4.0 (`org.fossify.math`, GPL-3.0, SHA-256 verified)
    - [x] Process-tree RSS fix: aggregates `emulator.exe` + `qemu-system-x86_64-headless.exe` + `netsimd.exe` + `crashpad_handler.exe` (`1,439 MB` live)
-5. **Milestone 5 — NEXUS OS** (`PLANNED`)
-   - Original ARM64 Linux-based mobile OS, boot splash, startup services, custom mobile shell, system apps, app manifest & SDK
+5. **Milestone 5 — NEXUS OS** (`IN_PROGRESS`)
+   - **M5.1 — OS Architecture & Feasibility Audit** (`TESTED` — approved: Buildroot `BR2_EXTERNAL`, ARM64 QEMU `virt`, BusyBox init, writable `ext4`, WSL2 Ubuntu 24.04)
+   - **M5.2 — Minimal Bootable NEXUS OS** (`TESTED` — Complete)
+     - [x] **Build verified**: WSL2 Ubuntu 24.04 LTS (non-root `nexus` user), Buildroot `2026.02.3` (`2026.02.x`, `679b9ead...`), `BR2_EXTERNAL` checkpoint (`9110dc0`), Linux `6.18.7-nexus` `Image` (`13 MB`), `rootfs.ext4` (`256 MB` `NEXUS_ROOT`), `manifest.json`
+     - [x] **Image exported**: Copied to `N:\NEXUS\images\nexus-os\0.1.0\` with SHA-256 verified against `manifest.json`
+     - [x] **Image discovered**: `nexus-os-manager::nexus_os` validates schema v1, artifact safety, sizes, and pure-Rust FIPS 180-4 SHA-256; `nexus os list` reports `nexus-os` as `IMPLEMENTED` / `ready`
+     - [x] **VM created**: `NEXUS-OS-GENESIS-01` (`vm-e8047fff60`) provisioned from verified manifest with dedicated writable `vm-e8047fff60.ext4` copy (golden image immutable)
+     - [x] **First boot verified**: Real ARM64 Linux `6.18.7-nexus` boot under QEMU `11.2.0` / TCG, `NEXUS_OS_BOOT_COMPLETE`, `nexus login:`, `root` login, `hostname=nexus`, `/etc/os-release`, rw `ext4` root, and live `nexus-info` execution
+     - [x] **Persistent storage verified**: Across 4 boots, `/var/lib/nexus/boot-count` incremented `1` → `2` → `3` → `4`, `/var/lib/nexus/persist-check.txt` (`NEXUS_PERSIST_SENTINEL_OK`) survived clean `poweroff` + restart, `latest_run_slice` prevented stale marker matches, and read-only `e2fsck -fn` passed cleanly
+   - **M5.3+ — System Services, Persistent Logging, Display & Mobile Shell** (`PLANNED`)
+     - Fix `/var/log -> ../tmp` symlink so boot logs persist, harden dev root password, add system services, package format, Wayland/VirtIO-GPU graphical shell, and system apps
 6. **Milestone 6 — Additional Platforms** (`PLANNED`)
    - KaiOS development simulator + runtime investigation
    - iOS UI & navigation development simulator (explicitly non-native)

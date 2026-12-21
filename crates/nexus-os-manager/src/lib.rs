@@ -1,4 +1,5 @@
 pub mod android;
+pub mod nexus_os;
 
 use nexus_api::{Architecture, ExecutionMode, ImplementationStatus, OsEntry, OsType, ToolPresence};
 use std::path::{Path, PathBuf};
@@ -91,10 +92,31 @@ impl OsManager {
     }
 
     pub fn list_operating_systems(&self, qemu_installed: bool) -> Vec<OsEntry> {
+        self.list_operating_systems_with_images_dir(qemu_installed, None)
+    }
+
+    pub fn list_operating_systems_with_images_dir(
+        &self,
+        qemu_installed: bool,
+        images_dir: Option<&Path>,
+    ) -> Vec<OsEntry> {
         let android = self.discover_android_sdk();
         let android_ready = android.sdk_dir.is_some()
             && android.adb_path.is_some()
             && android.emulator_path.is_some();
+        let nexus_images = images_dir
+            .map(|d| nexus_os::discover_nexus_os_images(d, false))
+            .unwrap_or_default();
+        let nexus_ready_images: Vec<&nexus_os::DiscoveredNexusOsImage> =
+            nexus_images.iter().filter(|i| i.files_present && i.verified).collect();
+        let nexus_available = qemu_installed && !nexus_ready_images.is_empty();
+        let nexus_versions: Vec<String> = nexus_ready_images
+            .iter()
+            .map(|i| i.manifest.version.clone())
+            .collect();
+        let nexus_path = nexus_ready_images
+            .last()
+            .map(|i| i.image_dir.display().to_string());
 
         vec![
             OsEntry {
@@ -121,16 +143,28 @@ impl OsManager {
                 os_type: OsType::NexusOs,
                 display_name: "NEXUS OS".to_string(),
                 execution_mode: ExecutionMode::NativeVirtualization,
-                implementation_status: ImplementationStatus::Planned,
+                implementation_status: if nexus_available {
+                    ImplementationStatus::Implemented
+                } else {
+                    ImplementationStatus::Planned
+                },
                 genuine_os_execution: true,
                 default_architecture: Architecture::Arm64,
-                available_locally: qemu_installed,
-                detected_path: None,
-                installed_versions: Vec::new(),
-                notes: if qemu_installed {
-                    "QEMU detected. ARM64 Linux kernel + userspace boot integration scheduled for Milestones 2 & 5.".to_string()
+                available_locally: nexus_available,
+                detected_path: nexus_path,
+                installed_versions: nexus_versions,
+                notes: if nexus_available {
+                    format!(
+                        "NEXUS OS manifest image(s) detected with QEMU ({}).",
+                        nexus_ready_images
+                            .last()
+                            .map(|i| i.manifest.kernel_version.as_str())
+                            .unwrap_or("arm64")
+                    )
+                } else if qemu_installed {
+                    "QEMU detected. Export a NEXUS OS manifest image into images/nexus-os/<version>/.".to_string()
                 } else {
-                    "Independent ARM64 Linux-based mobile OS (Milestone 5). Requires QEMU (Milestone 2).".to_string()
+                    "Independent ARM64 Linux-based mobile OS (Milestone 5). Requires QEMU and a built NEXUS OS image.".to_string()
                 },
             },
             OsEntry {

@@ -1,7 +1,9 @@
 pub mod android_ops;
+pub mod nexus_os_ops;
 pub mod vm_ops;
 
 pub use android_ops::{AndroidAvdView, AndroidOverview};
+pub use nexus_os_ops::CreateNexusOsVmOptions;
 
 use chrono::Utc;
 pub use vm_ops::{CreateVmOptions, VmInspectReport, VmStatusView, VmStopResult};
@@ -473,7 +475,8 @@ impl NexusCore {
 
     pub fn os_list(&self) -> Vec<OsEntry> {
         let qemu_installed = self.qemu.discover().installed;
-        self.os_manager.list_operating_systems(qemu_installed)
+        self.os_manager
+            .list_operating_systems_with_images_dir(qemu_installed, Some(self.storage.images_dir()))
     }
 
     pub fn device_list(&self) -> Result<Vec<DeviceRecord>, CoreError> {

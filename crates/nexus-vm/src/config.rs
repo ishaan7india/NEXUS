@@ -157,6 +157,8 @@ fn default_host_arch() -> String {
 
 pub fn default_boot_markers() -> Vec<String> {
     vec![
+        "NEXUS_OS_BOOT_COMPLETE".to_string(),
+        "nexus login:".to_string(),
         "Welcome to Alpine".to_string(),
         "localhost login:".to_string(),
         " login:".to_string(),
@@ -187,6 +189,8 @@ pub struct VmConfig {
     #[serde(default)]
     pub serial_log_path: Option<PathBuf>,
     #[serde(default)]
+    pub serial_port: Option<u16>,
+    #[serde(default)]
     pub qmp_port: Option<u16>,
     #[serde(default = "default_boot_markers")]
     pub boot_markers: Vec<String>,
@@ -214,6 +218,7 @@ impl VmConfig {
             cpu_model: "cortex-a57".to_string(),
             disk_size_gb: 4,
             serial_log_path: None,
+            serial_port: None,
             qmp_port: None,
             boot_markers: default_boot_markers(),
             host_arch: std::env::consts::ARCH.to_string(),
