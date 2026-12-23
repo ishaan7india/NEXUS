@@ -22,6 +22,10 @@ HISTORY_MAX_BYTES="${NEXUS_BOOT_HISTORY_MAX_BYTES:-32768}"
 HISTORY_BACKUPS="${NEXUS_BOOT_HISTORY_BACKUPS:-3}"
 CURRENT_BOOT_LOG="${NEXUS_CURRENT_BOOT_LOG:-${LOG_DIR}/current-boot.log}"
 CURRENT_BOOT_LOG_MAX_BYTES="${NEXUS_CURRENT_BOOT_LOG_MAX_BYTES:-16384}"
+CONFIG_DIR="${NEXUS_CONFIG_DIR:-${STATE_DIR}/config}"
+CONFIG_FILE="${NEXUS_CONFIG_FILE:-${CONFIG_DIR}/system.conf}"
+DEFAULT_CONFIG_FILE="${NEXUS_CONFIG_DEFAULT:-/etc/nexus/system.conf.default}"
+SHUTDOWN_LOCK="${NEXUS_SHUTDOWN_LOCK:-/run/nexus-shutdown.lock}"
 ROTATE_BIN="${NEXUS_ROTATE_BIN:-/usr/bin/nexus-log-rotate}"
 
 utc_now() {
@@ -92,6 +96,21 @@ case "${1:-start}" in
         chmod 0755 "${STATE_DIR}" 2>/dev/null || true
         chmod 0750 "${LOG_DIR}" 2>/dev/null || true
 
+        # Clear stale shutdown lock from any prior runtime.
+        rm -f "${SHUTDOWN_LOCK}" 2>/dev/null || true
+
+        # Ensure persistent config directory and seed default config on first boot only.
+        if mkdir -p "${CONFIG_DIR}" 2>/dev/null; then
+            chmod 0755 "${CONFIG_DIR}" 2>/dev/null || true
+            if [ ! -e "${CONFIG_FILE}" ] && [ -r "${DEFAULT_CONFIG_FILE}" ]; then
+                TMP_CFG="${CONFIG_FILE}.tmp.$$"
+                if cp "${DEFAULT_CONFIG_FILE}" "${TMP_CFG}" 2>/dev/null; then
+                    chmod 0644 "${TMP_CFG}" 2>/dev/null || true
+                    mv -f "${TMP_CFG}" "${CONFIG_FILE}" 2>/dev/null || rm -f "${TMP_CFG}" 2>/dev/null || true
+                fi
+            fi
+        fi
+
         cleanup_stale_tmp
 
         # Monotonic boot counter (tolerates missing or corrupted previous file).
@@ -151,6 +170,30 @@ state=starting"
         echo "NEXUS_OS_PERSISTENCE_OK boot_count=${COUNT} boot_id=${BOOT_ID}"
         ;;
     stop)
+        # Guard against duplicate STOP records when shutdown is invoked repeatedly.
+        LOCK_DIR="$(dirname "${SHUTDOWN_LOCK}")"
+        if [ -d "${LOCK_DIR}" ] && [ -w "${LOCK_DIR}" ]; then
+            if ! mkdir "${SHUTDOWN_LOCK}" 2>/dev/null; then
+                sync 2>/dev/null || true
+                exit 0
+            fi
+        fi
+
+        if [ -w "${STATE_DIR}" ] && [ -r "${CURRENT_BOOT_FILE}" ]; then
+            COUNT="$(sed -n 's/^boot_count=//p' "${CURRENT_BOOT_FILE}" 2>/dev/null | head -n 1)"
+            BOOT_ID="$(sed -n 's/^boot_id=//p' "${CURRENT_BOOT_FILE}" 2>/dev/null | head -n 1)"
+            STARTED_AT="$(sed -n 's/^started_at=//p' "${CURRENT_BOOT_FILE}" 2>/dev/null | head -n 1)"
+            KERNEL="$(uname -r 2>/dev/null || echo unknown)"
+            ARCH="$(uname -m 2>/dev/null || echo unknown)"
+            STOP_META="boot_count=${COUNT:-unknown}
+boot_id=${BOOT_ID:-unknown}
+started_at=${STARTED_AT:-unknown}
+kernel=${KERNEL}
+arch=${ARCH}
+state=stopping"
+            safe_atomic_write "${CURRENT_BOOT_FILE}" "${STOP_META}" 0644 || true
+        fi
+
         if [ -w "${LOG_DIR}" ]; then
             TS="$(utc_now)"
             COUNT="unknown"

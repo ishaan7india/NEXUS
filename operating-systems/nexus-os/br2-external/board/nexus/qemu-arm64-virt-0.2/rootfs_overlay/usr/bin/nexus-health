@@ -1,0 +1,186 @@
+#!/bin/sh
+# nexus-health — Lightweight system health reporter for NEXUS OS 0.2.0.
+#
+# Exit codes:
+#   0 = HEALTHY (all readable checks OK)
+#   1 = DEGRADED (one or more WARN or UNKNOWN checks)
+#   2 = CRITICAL (one or more FAIL checks)
+#
+# Never reports an unreadable/unavailable metric as OK.
+
+set -u
+
+CONF_FILE="${NEXUS_LOGGING_CONF:-/etc/nexus/logging.conf}"
+if [ -r "${CONF_FILE}" ]; then
+    # shellcheck disable=SC1090
+    . "${CONF_FILE}"
+fi
+
+STATE_DIR="${NEXUS_STATE_DIR:-/var/lib/nexus}"
+LOG_DIR="${NEXUS_LOG_DIR:-${STATE_DIR}/log}"
+CONFIG_DIR="${NEXUS_CONFIG_DIR:-${STATE_DIR}/config}"
+CONFIG_FILE="${NEXUS_CONFIG_FILE:-${CONFIG_DIR}/system.conf}"
+COUNT_FILE="${NEXUS_BOOT_COUNT_FILE:-${STATE_DIR}/boot-count}"
+CURRENT_BOOT_FILE="${NEXUS_CURRENT_BOOT_FILE:-${STATE_DIR}/current-boot}"
+CONFIG_BIN="${NEXUS_CONFIG_BIN:-/usr/bin/nexus-config}"
+OS_RELEASE="${NEXUS_OS_RELEASE:-/etc/os-release}"
+PROC_MEMINFO="${NEXUS_PROC_MEMINFO:-/proc/meminfo}"
+PROC_UPTIME="${NEXUS_PROC_UPTIME:-/proc/uptime}"
+ROOT_MOUNT="${NEXUS_ROOT_MOUNT:-/}"
+
+WARN_COUNT=0
+FAIL_COUNT=0
+
+report_line() {
+    name="$1"
+    status="$2"
+    detail="$3"
+    case "${status}" in
+        WARN|UNKNOWN) WARN_COUNT=$((WARN_COUNT + 1)) ;;
+        FAIL) FAIL_COUNT=$((FAIL_COUNT + 1)) ;;
+    esac
+    printf '%-18s [%-7s] %s\n' "${name}" "${status}" "${detail}"
+}
+
+echo "=== NEXUS OS HEALTH ==="
+
+# 1. Identity / kernel / arch
+if [ -r "${OS_RELEASE}" ]; then
+    OS_VER="$(sed -n 's/^PRETTY_NAME=//p' "${OS_RELEASE}" 2>/dev/null | head -n 1 | tr -d '"')"
+    report_line "os" "OK" "${OS_VER:-unknown}"
+else
+    report_line "os" "UNKNOWN" "os-release not readable"
+fi
+report_line "kernel" "OK" "$(uname -r 2>/dev/null || echo unknown) ($(uname -m 2>/dev/null || echo unknown))"
+
+# 2. Uptime
+if [ -r "${PROC_UPTIME}" ]; then
+    UP="$(cut -d' ' -f1 "${PROC_UPTIME}" 2>/dev/null || true)"
+    if [ -n "${UP}" ]; then
+        report_line "uptime" "OK" "${UP}s"
+    else
+        report_line "uptime" "UNKNOWN" "empty uptime"
+    fi
+else
+    report_line "uptime" "UNKNOWN" "proc uptime unavailable"
+fi
+
+# 3. Memory availability (warn < 64 MiB, fail < 16 MiB)
+if [ -r "${PROC_MEMINFO}" ]; then
+    MEM_TOTAL_KB="$(awk '/^MemTotal:/ {print $2; exit}' "${PROC_MEMINFO}" 2>/dev/null || true)"
+    MEM_AVAIL_KB="$(awk '/^MemAvailable:/ {print $2; exit}' "${PROC_MEMINFO}" 2>/dev/null || true)"
+    if [ -z "${MEM_AVAIL_KB}" ]; then
+        MEM_AVAIL_KB="$(awk '/^MemFree:/ {print $2; exit}' "${PROC_MEMINFO}" 2>/dev/null || true)"
+    fi
+    case "${MEM_TOTAL_KB}:${MEM_AVAIL_KB}" in
+        *[!0-9:]*|:|:*|*:)
+            report_line "memory" "UNKNOWN" "could not parse meminfo"
+            ;;
+        *)
+            AVAIL_MB=$((MEM_AVAIL_KB / 1024))
+            TOTAL_MB=$((MEM_TOTAL_KB / 1024))
+            if [ "${AVAIL_MB}" -lt 16 ]; then
+                report_line "memory" "FAIL" "${AVAIL_MB} MiB available / ${TOTAL_MB} MiB total"
+            elif [ "${AVAIL_MB}" -lt 64 ]; then
+                report_line "memory" "WARN" "${AVAIL_MB} MiB available / ${TOTAL_MB} MiB total"
+            else
+                report_line "memory" "OK" "${AVAIL_MB} MiB available / ${TOTAL_MB} MiB total"
+            fi
+            ;;
+    esac
+else
+    report_line "memory" "UNKNOWN" "proc meminfo unavailable"
+fi
+
+# 4. Root filesystem usage (warn >= 85%, fail >= 95%)
+DF_PCT="$(df -P "${ROOT_MOUNT}" 2>/dev/null | awk 'NR==2 {gsub(/%/, "", $5); print $5}')"
+case "${DF_PCT}" in
+    ''|*[!0-9]*)
+        report_line "rootfs" "UNKNOWN" "df unavailable for ${ROOT_MOUNT}"
+        ;;
+    *)
+        if [ "${DF_PCT}" -ge 95 ]; then
+            report_line "rootfs" "FAIL" "${DF_PCT}% used on ${ROOT_MOUNT}"
+        elif [ "${DF_PCT}" -ge 85 ]; then
+            report_line "rootfs" "WARN" "${DF_PCT}% used on ${ROOT_MOUNT}"
+        else
+            report_line "rootfs" "OK" "${DF_PCT}% used on ${ROOT_MOUNT}"
+        fi
+        ;;
+esac
+
+# 5. Persistent storage
+if [ -d "${STATE_DIR}" ]; then
+    if [ -w "${STATE_DIR}" ]; then
+        report_line "storage" "OK" "${STATE_DIR} present and writable"
+    elif [ -r "${STATE_DIR}" ]; then
+        if [ "$(id -u 2>/dev/null || echo 1)" -eq 0 ]; then
+            report_line "storage" "WARN" "${STATE_DIR} present but read-only"
+        else
+            report_line "storage" "OK" "${STATE_DIR} readable (non-root mode)"
+        fi
+    else
+        report_line "storage" "WARN" "${STATE_DIR} not readable"
+    fi
+else
+    report_line "storage" "FAIL" "${STATE_DIR} missing"
+fi
+
+# 6. Boot state and count
+if [ -r "${COUNT_FILE}" ]; then
+    BCOUNT="$(tr -d '[:space:]' < "${COUNT_FILE}" 2>/dev/null || true)"
+else
+    BCOUNT=""
+fi
+if [ -r "${CURRENT_BOOT_FILE}" ]; then
+    BSTATE="$(sed -n 's/^state=//p' "${CURRENT_BOOT_FILE}" 2>/dev/null | head -n 1)"
+else
+    BSTATE=""
+fi
+if [ -z "${BCOUNT}" ] && [ -z "${BSTATE}" ]; then
+    report_line "boot" "UNKNOWN" "boot state files unavailable"
+elif [ "${BSTATE}" = "ready" ]; then
+    report_line "boot" "OK" "state=${BSTATE} count=${BCOUNT:-unknown}"
+else
+    report_line "boot" "WARN" "state=${BSTATE:-unknown} count=${BCOUNT:-unknown}"
+fi
+
+# 7. Persistent logging health
+if [ -d "${LOG_DIR}" ]; then
+    if [ -r "${LOG_DIR}" ] && [ -w "${LOG_DIR}" ]; then
+        report_line "logging" "OK" "${LOG_DIR} readable and writable"
+    elif [ -r "${LOG_DIR}" ]; then
+        report_line "logging" "WARN" "${LOG_DIR} read-only"
+    else
+        report_line "logging" "UNKNOWN" "${LOG_DIR} restricted (requires root)"
+    fi
+else
+    report_line "logging" "WARN" "${LOG_DIR} missing"
+fi
+
+# 8. Configuration health
+if [ -x "${CONFIG_BIN}" ]; then
+    if [ -r "${CONFIG_FILE}" ]; then
+        if "${CONFIG_BIN}" validate "${CONFIG_FILE}" >/dev/null 2>&1; then
+            report_line "config" "OK" "${CONFIG_FILE} valid"
+        else
+            report_line "config" "WARN" "${CONFIG_FILE} has validation errors"
+        fi
+    else
+        report_line "config" "UNKNOWN" "${CONFIG_FILE} not present (using defaults)"
+    fi
+else
+    report_line "config" "UNKNOWN" "nexus-config unavailable"
+fi
+
+echo "---"
+if [ "${FAIL_COUNT}" -gt 0 ]; then
+    echo "OVERALL: CRITICAL (fail=${FAIL_COUNT} warn_or_unknown=${WARN_COUNT})"
+    exit 2
+elif [ "${WARN_COUNT}" -gt 0 ]; then
+    echo "OVERALL: DEGRADED (fail=0 warn_or_unknown=${WARN_COUNT})"
+    exit 1
+else
+    echo "OVERALL: HEALTHY (fail=0 warn_or_unknown=0)"
+    exit 0
+fi

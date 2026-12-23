@@ -30,8 +30,8 @@
     - Displays live paths/limits from `nexus.default.toml` / `nexus.local.toml` and persists only the UI poll interval locally. Editing TOML overrides from the UI can be added in a follow-up.
 15. **NEXUS OS 0.1.0 `/var/log` Is Symlinked to `tmpfs` (`/tmp`)**
     - Verified in Buildroot `2026.02.3` `package/skeleton-init-sysv/skeleton/var/log -> ../tmp` (`cache`, `spool`, `tmp` also point to `../tmp`; `/var/lib` is the real persistent `ext4` directory). `0.1.0` remains untouched. In `0.2.0` (M5.3 Stage 1), `/var/log` is intentionally kept ephemeral for `syslogd`/`klogd`, while all authoritative NEXUS OS persistent logs move to `/var/lib/nexus/log/` with bounded rotation (`boot.log`: 64 KiB×5, `boot-history.log`: 32 KiB×3, `current-boot.log`: 16 KiB; worst-case ~528 KiB). Runtime guest verification pending M5.3 Stage 3.
-16. **NEXUS OS 0.1.0 Dev Serial Root Password Is Empty**
-    - `BR2_TARGET_GENERIC_ROOT_PASSWD=""` allows passwordless `root` login on `ttyAMA0` for M5.2 bring-up/debugging (noted in `/etc/motd`). Must be hardened before any non-dev or networked release.
+16. **NEXUS OS 0.1.0 Dev Serial Root Password Is Empty (`0.2.0` Addressed in Source)**
+    - `0.1.0` (`Genesis`) keeps `BR2_TARGET_GENERIC_ROOT_PASSWD=""` (preserved untouched for M5.2 reproducibility). In `0.2.0` (M5.3 Stage 2), the `standard` profile uses `BR2_TARGET_GENERIC_ROOT_PASSWD="*"` and `post-build.sh` fails closed unless a `$5$`/`$6$` hash is supplied externally via `NEXUS_ROOT_PASSWORD_HASH_FILE` / `NEXUS_ROOT_PASSWORD_HASH`. Passwordless `root` is strictly opt-in (`dev` profile + `NEXUS_DEV_ALLOW_PASSWORDLESS_ROOT=1`). Non-root `nexus` user starts locked (`!`) until provisioned via `passwd nexus`. Runtime guest login test pending M5.3 Stage 3.
 17. **Buildroot `host-libopenssl-3.6.2` Parallel Install Race (`-j4`)**
     - Under `BR2_JLEVEL=4`, `host-libopenssl-3.6.2` hit `providers/libdefault.a: archive has no index` during parallel `make install`. Workaround verified: `make host-libopenssl-dirclean && make BR2_JLEVEL=1 host-libopenssl`, then resume `make`.
 18. **Kernel Prints Benign `check access for rdinit=/init failed: -2, ignoring` Warning**

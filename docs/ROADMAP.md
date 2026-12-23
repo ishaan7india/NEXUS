@@ -41,7 +41,7 @@
    - **M5.3 — Foundations (`0.2.0`, `IN_PROGRESS`)**
      - [x] **Stage 0 — Build Script & Warning Trace**: `scripts/build-nexus-os.sh` (incremental default, automatic `host-libopenssl -j1` guard, root refusal, manifest verify; dry-run tested); confirmed `rdinit=/init` warning is benign upstream Linux `6.18.7/init/main.c` default probe
      - [x] **Stage 1 — Persistent Logging & Storage Layout** *(static + isolated POSIX tested; not yet built/booted)*: separate `board/nexus/qemu-arm64-virt-0.2/rootfs_overlay/` (`0.1.0` untouched), `/etc/nexus/logging.conf`, `/var/lib/nexus/log/` (`boot.log` 64 KiB×5, `boot-history.log` 32 KiB×3, `current-boot.log` 16 KiB), `nexus-log-rotate`, updated `S01`/`S20`/`S99`/`nexus-info`/`fstab`/`inittab`
-     - [ ] **Stage 2 — Authentication, `nexus` User & Core Services** (`PLANNED`)
+     - [x] **Stage 2 — Authentication, `nexus` User & Core Services** *(static + isolated POSIX tested; not yet built/booted)*: non-root `nexus` (`1000:1000`, `!` locked, no sudo), fail-closed `$5$`/`$6$` root provisioning in `post-build.sh`, explicit `dev` profile, SSH disabled, `nexus-config`, `nexus-health`, extended `nexus-info`, idempotent `rcK` shutdown, `0_2` & `0_2_dev` defconfigs, schema v1 `post-image.sh`
      - [ ] **Stage 3 — Incremental Build, Export (`0.2.0`) & Multi-Boot Validation** (`PLANNED`)
      - [ ] **Stage 4 — Studio IPC & UI Integration** (`PLANNED`)
      - [ ] **Stage 5 — Regression, Docs & Completion** (`PLANNED`)
