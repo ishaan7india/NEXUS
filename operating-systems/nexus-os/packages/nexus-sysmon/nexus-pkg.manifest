@@ -1,0 +1,6 @@
+name=nexus-sysmon
+version=1.0.0
+arch=any
+description=Lightweight live /proc system resource monitor
+entry=/usr/bin/nexus-sysmon
+requires=

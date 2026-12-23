@@ -1,0 +1,23 @@
+#!/bin/sh
+# S50nexus-services — Start/stop enabled NEXUS OS declarative services.
+
+case "${1:-}" in
+  start)
+    if [ -x /usr/bin/nexus-svc ]; then
+      /usr/bin/nexus-svc boot || true
+    fi
+    ;;
+  stop)
+    if [ -x /usr/bin/nexus-svc ]; then
+      for p in /run/nexus-svc/*.pid; do
+        [ -f "$p" ] || continue
+        name="$(basename "$p" .pid)"
+        /usr/bin/nexus-svc stop "$name" >/dev/null 2>&1 || true
+      done
+    fi
+    ;;
+  restart)
+    "$0" stop
+    "$0" start
+    ;;
+esac

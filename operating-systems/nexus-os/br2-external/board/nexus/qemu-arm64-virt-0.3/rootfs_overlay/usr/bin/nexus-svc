@@ -1,0 +1,235 @@
+#!/bin/sh
+# nexus-svc — Minimal declarative service manager for NEXUS OS 0.3.0 (Atlas).
+# Unit files live in /etc/nexus/services/<name>.svc (or /var/lib/nexus/services/<name>.svc).
+# Format: plain key=value (name, description, exec, enabled_default). Never uses eval.
+
+set -eu
+
+SYS_SVC_DIR="/etc/nexus/services"
+VAR_SVC_DIR="/var/lib/nexus/services"
+ENABLED_DIR="${VAR_SVC_DIR}/enabled"
+RUN_DIR="/run/nexus-svc"
+
+usage() {
+  cat <<'EOF'
+Usage: nexus-svc <command> [service]
+
+Commands:
+  list                List registered services, enabled state, and live status
+  status <name>       Show status and PID for a service
+  start <name>        Start a service in background with PID tracking
+  stop <name>         Stop a running service cleanly
+  restart <name>      Stop and start a service
+  enable <name>       Enable service auto-start on boot (S50nexus-services)
+  disable <name>      Disable service auto-start on boot
+  boot                Start all enabled services (called by init)
+EOF
+}
+
+is_safe_name() {
+  printf '%s' "$1" | grep -Eq '^[a-z0-9][a-z0-9._-]{0,63}$'
+}
+
+unit_get() {
+  f="$1"
+  k="$2"
+  awk -F= -v key="$k" '$1 == key { sub(/^[^=]*=/, ""); print; exit }' "$f"
+}
+
+find_unit() {
+  name="$1"
+  if [ -f "${VAR_SVC_DIR}/${name}.svc" ]; then
+    printf '%s' "${VAR_SVC_DIR}/${name}.svc"
+  elif [ -f "${SYS_SVC_DIR}/${name}.svc" ]; then
+    printf '%s' "${SYS_SVC_DIR}/${name}.svc"
+  else
+    return 1
+  fi
+}
+
+is_enabled() {
+  name="$1"
+  [ -f "${ENABLED_DIR}/${name}" ] && return 0
+  if [ -f "${ENABLED_DIR}/${name}.disabled" ]; then
+    return 1
+  fi
+  if unit="$(find_unit "$name" 2>/dev/null)"; then
+    [ "$(unit_get "$unit" "enabled_default")" = "true" ] && return 0
+  fi
+  return 1
+}
+
+svc_pid() {
+  name="$1"
+  pf="${RUN_DIR}/${name}.pid"
+  [ -f "$pf" ] || return 1
+  pid="$(cat "$pf" 2>/dev/null | tr -dc '0-9')"
+  [ -n "$pid" ] || return 1
+  if kill -0 "$pid" 2>/dev/null; then
+    printf '%s' "$pid"
+    return 0
+  fi
+  return 1
+}
+
+require_root() {
+  if [ "$(id -u)" -ne 0 ]; then
+    echo "error: nexus-svc requires root privileges for this action" >&2
+    exit 1
+  fi
+}
+
+list_names() {
+  {
+    for d in "$SYS_SVC_DIR" "$VAR_SVC_DIR"; do
+      [ -d "$d" ] || continue
+      for f in "$d"/*.svc; do
+        [ -f "$f" ] || continue
+        basename "$f" .svc
+      done
+    done
+  } | sort -u
+}
+
+do_start() {
+  name="$1"
+  unit="$(find_unit "$name")" || {
+    echo "error: unknown service '$name'" >&2
+    exit 1
+  }
+  if pid="$(svc_pid "$name")"; then
+    echo "service=${name} state=running pid=${pid} (already running)"
+    return 0
+  fi
+  exec_bin="$(unit_get "$unit" "exec")"
+  if [ -z "$exec_bin" ] || [ ! -x "$exec_bin" ]; then
+    echo "error: service '$name' executable missing or not executable: $exec_bin" >&2
+    exit 1
+  fi
+  mkdir -p "$RUN_DIR"
+  "$exec_bin" >/dev/null 2>&1 &
+  new_pid=$!
+  printf '%s\n' "$new_pid" > "${RUN_DIR}/${name}.pid"
+  sleep 1
+  if kill -0 "$new_pid" 2>/dev/null; then
+    echo "service=${name} state=running pid=${new_pid}"
+  else
+    rm -f "${RUN_DIR}/${name}.pid"
+    echo "error: service '$name' exited immediately" >&2
+    exit 1
+  fi
+}
+
+do_stop() {
+  name="$1"
+  if ! pid="$(svc_pid "$name")"; then
+    rm -f "${RUN_DIR}/${name}.pid"
+    echo "service=${name} state=stopped"
+    return 0
+  fi
+  kill "$pid" 2>/dev/null || true
+  i=0
+  while [ "$i" -lt 10 ]; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      break
+    fi
+    sleep 1
+    i=$((i + 1))
+  done
+  if kill -0 "$pid" 2>/dev/null; then
+    kill -9 "$pid" 2>/dev/null || true
+  fi
+  rm -f "${RUN_DIR}/${name}.pid"
+  echo "service=${name} state=stopped"
+}
+
+cmd="${1:-}"
+name="${2:-}"
+
+case "$cmd" in
+  list)
+    names="$(list_names)"
+    if [ -z "$names" ]; then
+      echo "No services registered."
+      exit 0
+    fi
+    printf '%-18s %-10s %-10s %-8s %s\n' "SERVICE" "ENABLED" "STATE" "PID" "DESCRIPTION"
+    printf '%s\n' "$names" | while IFS= read -r n; do
+      unit="$(find_unit "$n")" || continue
+      desc="$(unit_get "$unit" "description")"
+      en="no"
+      is_enabled "$n" && en="yes"
+      st="stopped"
+      p="-"
+      if pid="$(svc_pid "$n")"; then
+        st="running"
+        p="$pid"
+      fi
+      printf '%-18s %-10s %-10s %-8s %s\n' "$n" "$en" "$st" "$p" "$desc"
+    done
+    ;;
+  status)
+    is_safe_name "$name" || { echo "error: invalid service name" >&2; exit 1; }
+    unit="$(find_unit "$name")" || { echo "error: unknown service '$name'" >&2; exit 1; }
+    en="disabled"
+    is_enabled "$name" && en="enabled"
+    if pid="$(svc_pid "$name")"; then
+      echo "service=${name} enabled=${en} state=running pid=${pid}"
+    else
+      echo "service=${name} enabled=${en} state=stopped"
+    fi
+    ;;
+  start)
+    require_root
+    is_safe_name "$name" || { echo "error: invalid service name" >&2; exit 1; }
+    do_start "$name"
+    ;;
+  stop)
+    require_root
+    is_safe_name "$name" || { echo "error: invalid service name" >&2; exit 1; }
+    do_stop "$name"
+    ;;
+  restart)
+    require_root
+    is_safe_name "$name" || { echo "error: invalid service name" >&2; exit 1; }
+    do_stop "$name"
+    do_start "$name"
+    ;;
+  enable)
+    require_root
+    is_safe_name "$name" || { echo "error: invalid service name" >&2; exit 1; }
+    find_unit "$name" >/dev/null || { echo "error: unknown service '$name'" >&2; exit 1; }
+    mkdir -p "$ENABLED_DIR"
+    rm -f "${ENABLED_DIR}/${name}.disabled"
+    printf 'enabled\n' > "${ENABLED_DIR}/${name}"
+    echo "service=${name} enabled=yes"
+    ;;
+  disable)
+    require_root
+    is_safe_name "$name" || { echo "error: invalid service name" >&2; exit 1; }
+    mkdir -p "$ENABLED_DIR"
+    rm -f "${ENABLED_DIR}/${name}"
+    printf 'disabled\n' > "${ENABLED_DIR}/${name}.disabled"
+    echo "service=${name} enabled=no"
+    ;;
+  boot)
+    require_root
+    names="$(list_names)"
+    [ -z "$names" ] && exit 0
+    printf '%s\n' "$names" | while IFS= read -r n; do
+      if is_enabled "$n"; then
+        do_start "$n" || true
+      fi
+    done
+    ;;
+  -h|--help|"")
+    usage
+    [ -z "$cmd" ] && exit 2
+    exit 0
+    ;;
+  *)
+    echo "error: unknown command '$cmd'" >&2
+    usage >&2
+    exit 2
+    ;;
+esac

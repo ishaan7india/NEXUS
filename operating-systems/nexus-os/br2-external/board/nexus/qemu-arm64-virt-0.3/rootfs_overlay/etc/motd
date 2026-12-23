@@ -1,0 +1,7 @@
+============================================================
+  NEXUS OS 0.3.0 (Atlas) — ARM64 QEMU virt
+  Services: nexus-info | nexus-health | nexus-config
+  Packages: nexus-pkg  | Services: nexus-svc
+  Shell:    nexus-shell (VirtIO-GPU /dev/fb0 mobile shell)
+  Sample packages: /usr/share/nexus/packages/*.nxp
+============================================================

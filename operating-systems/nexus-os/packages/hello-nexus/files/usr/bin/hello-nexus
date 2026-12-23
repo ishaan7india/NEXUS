@@ -1,0 +1,6 @@
+#!/bin/sh
+echo "Hello from NEXUS OS (.nxp package hello-nexus 1.0.0)"
+echo "User: $(id -un) (uid=$(id -u)) | Kernel: $(uname -r) | Arch: $(uname -m)"
+if [ -f /var/lib/nexus/boot-count ]; then
+  echo "Boot count: $(cat /var/lib/nexus/boot-count)"
+fi

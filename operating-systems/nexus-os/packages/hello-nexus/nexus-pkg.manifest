@@ -1,0 +1,6 @@
+name=hello-nexus
+version=1.0.0
+arch=any
+description=NEXUS OS sample diagnostic package
+entry=/usr/bin/hello-nexus
+requires=

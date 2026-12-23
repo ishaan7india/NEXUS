@@ -1,0 +1,13 @@
+#!/bin/sh
+# Lightweight NEXUS OS heartbeat daemon managed by nexus-svc.
+# Updates /run/nexus-heartbeat.status every 5 seconds with uptime and timestamp.
+
+STATUS_FILE="/run/nexus-heartbeat.status"
+trap 'rm -f "$STATUS_FILE"; exit 0' TERM INT
+
+while :; do
+  ts="$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)"
+  up="$(awk '{printf "%ds", $1}' /proc/uptime 2>/dev/null || echo unknown)"
+  printf 'service=heartbeat status=alive ts=%s uptime=%s pid=%s\n' "$ts" "$up" "$$" > "$STATUS_FILE"
+  sleep 5
+done
