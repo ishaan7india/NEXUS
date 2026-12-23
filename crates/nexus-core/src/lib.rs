@@ -6,7 +6,7 @@ pub use android_ops::{AndroidAvdView, AndroidOverview};
 pub use nexus_os_ops::CreateNexusOsVmOptions;
 
 use chrono::Utc;
-pub use vm_ops::{CreateVmOptions, VmInspectReport, VmStatusView, VmStopResult};
+pub use vm_ops::{CreateVmOptions, VmExportBundle, VmInspectReport, VmStatusView, VmStopResult};
 use nexus_api::{
     CheckStatus, DoctorCheck, DoctorReport, OsEntry, SystemReport,
 };
@@ -620,6 +620,95 @@ impl NexusCore {
             max_concurrent_heavy_vms: self.config.host_limits.max_concurrent_heavy_vms,
         }
     }
+
+    /// Validates and persists user overrides to `configurations/nexus.local.toml`.
+    /// Never overwrites `configurations/nexus.default.toml`.
+    pub fn save_local_settings(&mut self, patch: &SettingsPatch) -> Result<SettingsSnapshot, CoreError> {
+        let mut next = self.config.clone();
+        if let Some(v) = patch.default_vm_ram_mb {
+            if !(128..=4096).contains(&v) {
+                return Err(CoreError::Config("default_vm_ram_mb must be between 128 and 4096".to_string()));
+            }
+            next.vm_defaults.ram_mb = v;
+        }
+        if let Some(v) = patch.max_vm_ram_mb {
+            if !(256..=8192).contains(&v) {
+                return Err(CoreError::Config("max_vm_ram_mb must be between 256 and 8192".to_string()));
+            }
+            next.vm_defaults.max_ram_mb = v;
+        }
+        if next.vm_defaults.ram_mb > next.vm_defaults.max_ram_mb {
+            return Err(CoreError::Config("default_vm_ram_mb cannot exceed max_vm_ram_mb".to_string()));
+        }
+        if let Some(v) = patch.default_vm_vcpus {
+            if !(1..=8).contains(&v) {
+                return Err(CoreError::Config("default_vm_vcpus must be between 1 and 8".to_string()));
+            }
+            next.vm_defaults.vcpus = v;
+        }
+        if let Some(v) = patch.default_vm_disk_gb {
+            if !(1..=128).contains(&v) {
+                return Err(CoreError::Config("default_vm_disk_gb must be between 1 and 128".to_string()));
+            }
+            next.vm_defaults.disk_gb = v;
+        }
+        if let Some(v) = patch.min_host_headroom_mb {
+            if !(256..=8192).contains(&v) {
+                return Err(CoreError::Config("min_host_headroom_mb must be between 256 and 8192".to_string()));
+            }
+            next.vm_defaults.min_host_headroom_mb = v;
+        }
+        if let Some(v) = patch.max_concurrent_heavy_vms {
+            if !(1..=4).contains(&v) {
+                return Err(CoreError::Config("max_concurrent_heavy_vms must be between 1 and 4".to_string()));
+            }
+            next.host_limits.max_concurrent_heavy_vms = v;
+        }
+        if let Some(dir) = &patch.qemu_binary_dir {
+            next.qemu.binary_dir = dir.trim().to_string();
+        }
+        if let Some(p) = &patch.qemu_aarch64_path {
+            next.qemu.aarch64_binary = p.trim().to_string();
+        }
+        if let Some(p) = &patch.qemu_img_path {
+            next.qemu.img_binary = p.trim().to_string();
+        }
+        if let Some(dir) = &patch.android_sdk_dir {
+            next.android.sdk_dir = dir.trim().to_string();
+        }
+
+        let cfg_dir = self.storage.workspace_root().join("configurations");
+        std::fs::create_dir_all(&cfg_dir)?;
+        let local_path = cfg_dir.join("nexus.local.toml");
+        let serialized = toml::to_string_pretty(&next)
+            .map_err(|e| CoreError::Config(format!("failed to serialize settings: {e}")))?;
+        let tmp_path = cfg_dir.join("nexus.local.toml.tmp");
+        std::fs::write(&tmp_path, serialized)?;
+        std::fs::rename(&tmp_path, &local_path)?;
+
+        let qemu_dir = (!next.qemu.binary_dir.is_empty()).then(|| next.qemu.binary_dir.clone());
+        let qemu_a64 = (!next.qemu.aarch64_binary.is_empty()).then(|| next.qemu.aarch64_binary.clone());
+        let qemu_img = (!next.qemu.img_binary.is_empty()).then(|| next.qemu.img_binary.clone());
+        let android_dir = (!next.android.sdk_dir.is_empty()).then(|| next.android.sdk_dir.clone());
+        self.qemu = QemuBackend::with_overrides(qemu_dir, qemu_a64, qemu_img);
+        self.os_manager = OsManager::new(android_dir);
+        self.config = next;
+        Ok(self.settings_snapshot())
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SettingsPatch {
+    pub qemu_binary_dir: Option<String>,
+    pub qemu_aarch64_path: Option<String>,
+    pub qemu_img_path: Option<String>,
+    pub android_sdk_dir: Option<String>,
+    pub default_vm_ram_mb: Option<u64>,
+    pub max_vm_ram_mb: Option<u64>,
+    pub default_vm_vcpus: Option<u32>,
+    pub default_vm_disk_gb: Option<u32>,
+    pub min_host_headroom_mb: Option<u64>,
+    pub max_concurrent_heavy_vms: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

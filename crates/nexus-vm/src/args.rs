@@ -74,6 +74,36 @@ pub fn build_qemu_args(config: &VmConfig) -> Result<Vec<String>, VmError> {
     args.push("-display".to_string());
     args.push(config.display_backend.clone());
 
+    if matches!(config.display_backend.as_str(), "gtk" | "sdl") {
+        if config.arch == Architecture::Arm64 {
+            args.extend(
+                [
+                    "-device",
+                    "virtio-gpu-device",
+                    "-device",
+                    "virtio-keyboard-device",
+                    "-device",
+                    "virtio-tablet-device",
+                ]
+                .into_iter()
+                .map(String::from),
+            );
+        } else {
+            args.extend(
+                [
+                    "-device",
+                    "virtio-gpu-pci",
+                    "-device",
+                    "virtio-keyboard-pci",
+                    "-device",
+                    "virtio-tablet-pci",
+                ]
+                .into_iter()
+                .map(String::from),
+            );
+        }
+    }
+
     if let Some(kernel) = &config.kernel_path {
         args.push("-kernel".to_string());
         args.push(kernel.display().to_string());

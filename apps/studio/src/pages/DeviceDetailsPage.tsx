@@ -1,5 +1,18 @@
-import { ArrowLeft, Play, RefreshCw, Square, Terminal } from 'lucide-react';
-import type { VmInspectReport } from '../lib/types';
+import { useState } from 'react';
+import {
+  ArrowLeft,
+  Camera,
+  Download,
+  Pause,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  RotateCw,
+  Square,
+  Terminal,
+  Trash2,
+} from 'lucide-react';
+import type { SnapshotEntry, VmInspectReport } from '../lib/types';
 import {
   detectVmOsLabel,
   formatBytes,
@@ -9,6 +22,7 @@ import {
 } from '../lib/api';
 import {
   Button,
+  ConfirmModal,
   KeyValueRow,
   LoadingState,
   Panel,
@@ -19,24 +33,46 @@ import {
 export function DeviceDetailsPage({
   report,
   logs,
+  snapshots,
   loading,
   busy,
   onBack,
   onRefresh,
   onStart,
   onStop,
+  onPause,
+  onResume,
+  onRestart,
+  onSetDisplay,
+  onCreateSnapshot,
+  onRestoreSnapshot,
+  onDeleteSnapshot,
+  onExportBundle,
   onOpenConsole,
 }: {
   report: VmInspectReport | null;
   logs: string[];
+  snapshots: SnapshotEntry[];
   loading: boolean;
   busy: boolean;
   onBack: () => void;
   onRefresh: () => void;
   onStart: (id: string) => void;
   onStop: (id: string) => void;
+  onPause: (id: string) => void;
+  onResume: (id: string) => void;
+  onRestart: (id: string) => void;
+  onSetDisplay: (id: string, backend: string) => void;
+  onCreateSnapshot: (id: string, name: string) => Promise<void>;
+  onRestoreSnapshot: (id: string, name: string) => Promise<void>;
+  onDeleteSnapshot: (id: string, name: string) => Promise<void>;
+  onExportBundle: (id: string) => Promise<void>;
   onOpenConsole: (id: string) => void;
 }) {
+  const [snapName, setSnapName] = useState('');
+  const [snapBusy, setSnapBusy] = useState(false);
+  const [delSnap, setDelSnap] = useState<string | null>(null);
+
   if (loading && !report) {
     return <LoadingState label="Inspecting VM configuration, disk image, and live process metrics…" />;
   }
@@ -52,9 +88,20 @@ export function DeviceDetailsPage({
   }
 
   const vm = report.record;
-  const active = ['starting', 'running', 'booted', 'paused', 'stopping'].includes(
-    vm.state.toLowerCase(),
-  );
+  const st = vm.state.toLowerCase();
+  const active = ['starting', 'running', 'booted', 'paused', 'stopping'].includes(st);
+  const paused = st === 'paused';
+
+  const handleCreateSnap = async () => {
+    if (!snapName.trim()) return;
+    setSnapBusy(true);
+    try {
+      await onCreateSnapshot(vm.id, snapName.trim());
+      setSnapName('');
+    } finally {
+      setSnapBusy(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -76,21 +123,38 @@ export function DeviceDetailsPage({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button variant="secondary" onClick={onRefresh} loading={loading}>
             <RefreshCw className="h-3.5 w-3.5" /> Refresh
           </Button>
           <Button variant="secondary" onClick={() => onOpenConsole(vm.id)}>
             <Terminal className="h-3.5 w-3.5" /> Console
           </Button>
+          <Button variant="secondary" onClick={() => void onExportBundle(vm.id)}>
+            <Download className="h-3.5 w-3.5" /> Export
+          </Button>
           {!active ? (
             <Button variant="primary" onClick={() => onStart(vm.id)} loading={busy}>
               <Play className="h-3.5 w-3.5" /> Start
             </Button>
           ) : (
-            <Button variant="danger" onClick={() => onStop(vm.id)} loading={busy}>
-              <Square className="h-3.5 w-3.5" /> Stop (QMP)
-            </Button>
+            <>
+              {paused ? (
+                <Button variant="primary" onClick={() => onResume(vm.id)} loading={busy}>
+                  <Play className="h-3.5 w-3.5" /> Resume
+                </Button>
+              ) : (
+                <Button variant="secondary" onClick={() => onPause(vm.id)} loading={busy}>
+                  <Pause className="h-3.5 w-3.5" /> Pause
+                </Button>
+              )}
+              <Button variant="secondary" onClick={() => onRestart(vm.id)} loading={busy}>
+                <RotateCw className="h-3.5 w-3.5" /> Restart
+              </Button>
+              <Button variant="danger" onClick={() => onStop(vm.id)} loading={busy}>
+                <Square className="h-3.5 w-3.5" /> Stop
+              </Button>
+            </>
           )}
         </div>
       </div>
@@ -102,10 +166,24 @@ export function DeviceDetailsPage({
           <KeyValueRow label="CPU Model / Count" value={`${vm.cpu_model} · ${vm.vcpus} vCPU`} mono />
           <KeyValueRow label="Guest RAM" value={`${vm.ram_mb} MB`} mono />
           <KeyValueRow label="Effective Acceleration" value={report.effective_acceleration} mono />
+          <KeyValueRow
+            label="Display Backend"
+            value={
+              <select
+                value={vm.display_backend}
+                disabled={active}
+                onChange={(e) => onSetDisplay(vm.id, e.target.value)}
+                className="rounded border border-white/10 bg-obsidian px-2 py-0.5 font-mono text-[11px] text-zinc-100 disabled:opacity-50"
+              >
+                <option value="none">none (headless serial)</option>
+                <option value="sdl">sdl (virtio-gpu window)</option>
+                <option value="gtk">gtk (virtio-gpu window)</option>
+              </select>
+            }
+          />
           <KeyValueRow label="Networking" value={vm.enable_user_network ? 'User-mode virtio-net' : 'Disabled'} />
           <KeyValueRow label="Serial Console" value={vm.enable_serial_console ? 'PL011 (ttyAMA0)' : 'Disabled'} mono />
           <KeyValueRow label="Kernel" value={vm.kernel_path ?? '—'} mono />
-          <KeyValueRow label="Initrd" value={vm.initrd_path ?? '—'} mono />
           <KeyValueRow label="Boot ISO" value={vm.iso_path ?? '—'} mono />
           {isNexusOsVm(vm) && (
             <KeyValueRow
@@ -130,9 +208,9 @@ export function DeviceDetailsPage({
             label="Last Shutdown"
             value={
               report.runtime?.shutdown_graceful === true
-                ? 'Graceful (QMP)'
+                ? 'Graceful (QMP powerdown)'
                 : report.runtime?.shutdown_graceful === false
-                  ? 'Forced termination'
+                  ? 'Forced / QMP quit fallback'
                   : '—'
             }
           />
@@ -161,15 +239,77 @@ export function DeviceDetailsPage({
             ) : (
               <p className="mt-2 text-xs text-zinc-500">QEMU process is not currently running.</p>
             )}
-            <p className="mt-2 text-[11px] text-zinc-500">
-              Guest OS metrics: <span className="text-zinc-400">unavailable (no guest telemetry agent installed).</span>
-            </p>
           </div>
         </Panel>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <Panel eyebrow="qemu-img" title="Storage & Disk Image">
+        <Panel
+          eyebrow="Milestone 7 · Point-in-Time Recovery"
+          title="Snapshots"
+          action={<TagBadge tone="neutral">{snapshots.length} saved</TagBadge>}
+        >
+          <div className="mb-3 flex gap-2">
+            <input
+              type="text"
+              value={snapName}
+              onChange={(e) => setSnapName(e.target.value)}
+              disabled={active || snapBusy || !vm.disk_path}
+              placeholder="Snapshot name (e.g. baseline-1)"
+              className="flex-1 rounded-md border border-white/10 bg-obsidian px-3 py-1.5 font-mono text-xs text-zinc-100 disabled:opacity-50"
+            />
+            <Button
+              variant="primary"
+              size="xs"
+              disabled={active || !snapName.trim() || !vm.disk_path}
+              loading={snapBusy}
+              onClick={() => void handleCreateSnap()}
+            >
+              <Camera className="h-3.5 w-3.5" /> Create
+            </Button>
+          </div>
+          {snapshots.length === 0 ? (
+            <p className="text-xs text-zinc-500">
+              {vm.disk_path
+                ? 'No snapshots saved yet. Stop the VM before creating or restoring a snapshot.'
+                : 'No persistent virtual disk attached.'}
+            </p>
+          ) : (
+            <div className="divide-y divide-hairline">
+              {snapshots.map((s) => (
+                <div key={s.name} className="flex items-center justify-between py-2 text-xs">
+                  <div>
+                    <span className="font-mono text-zinc-100">{s.name}</span>
+                    <span className="ml-2 font-mono text-[10px] text-zinc-500">
+                      {s.kind}
+                      {s.size_bytes ? ` · ${formatBytes(s.size_bytes)}` : ''}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      disabled={active}
+                      onClick={() => void onRestoreSnapshot(vm.id, s.name)}
+                    >
+                      <RotateCcw className="h-3 w-3" /> Restore
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      disabled={active}
+                      onClick={() => setDelSnap(s.name)}
+                    >
+                      <Trash2 className="h-3 w-3 text-rose-400" />
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Panel>
+
+        <Panel eyebrow="qemu-img & Memory" title="Storage & Safeguard">
           {report.disk_info ? (
             <>
               <KeyValueRow label="Path" value={report.disk_info.filename} mono />
@@ -180,12 +320,9 @@ export function DeviceDetailsPage({
           ) : (
             <p className="text-xs text-zinc-500">{report.disk_status_note ?? 'No disk information available.'}</p>
           )}
-        </Panel>
-
-        <Panel eyebrow="Pre-Flight Check" title="Memory Safeguard">
-          <KeyValueRow
-            label="Decision"
-            value={
+          <div className="mt-3 rounded-lg border border-hairline bg-obsidian/60 p-3 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-zinc-400">Memory Check</span>
               <TagBadge
                 tone={
                   report.memory_assessment.decision === 'ok'
@@ -197,13 +334,9 @@ export function DeviceDetailsPage({
               >
                 {report.memory_assessment.decision}
               </TagBadge>
-            }
-          />
-          <KeyValueRow label="Guest + Overhead" value={`${report.memory_assessment.requested_vm_ram_mb} + ${report.memory_assessment.estimated_overhead_mb} MB`} mono />
-          <KeyValueRow label="Host Free Now" value={`${report.memory_assessment.available_host_ram_mb} MB`} mono />
-          <p className="mt-3 text-xs leading-relaxed text-zinc-400">
-            {report.memory_assessment.message}
-          </p>
+            </div>
+            <p className="mt-1.5 text-zinc-400">{report.memory_assessment.message}</p>
+          </div>
         </Panel>
       </div>
 
@@ -220,6 +353,20 @@ export function DeviceDetailsPage({
           {logs.length > 0 ? logs.slice(-40).join('\n') : '(serial log is empty)'}
         </pre>
       </Panel>
+
+      {delSnap && (
+        <ConfirmModal
+          title={`Delete snapshot "${delSnap}"?`}
+          description="This permanently removes the saved snapshot. The current VM disk remains intact."
+          confirmLabel="Delete Snapshot"
+          danger
+          onConfirm={async () => {
+            await onDeleteSnapshot(vm.id, delSnap);
+            setDelSnap(null);
+          }}
+          onCancel={() => setDelSnap(null)}
+        />
+      )}
     </div>
   );
 }

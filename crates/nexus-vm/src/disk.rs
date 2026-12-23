@@ -17,6 +17,14 @@ pub struct DiskInfo {
     pub backing_filename: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SnapshotEntry {
+    pub name: String,
+    pub kind: String,
+    pub size_bytes: Option<u64>,
+    pub created_at: Option<String>,
+}
+
 pub struct QemuImgManager {
     binary: Option<PathBuf>,
 }
@@ -184,6 +192,121 @@ impl QemuImgManager {
         }
         Ok(())
     }
+
+    pub fn create_snapshot(&self, path: &Path, name: &str) -> Result<(), VmError> {
+        let bin = self.require_binary()?;
+        let valid_name = validate_snapshot_name(name)?;
+        validate_disk_path(path)?;
+        let out = Command::new(bin)
+            .args(["snapshot", "-c", &valid_name])
+            .arg(path)
+            .output()
+            .map_err(|e| VmError::Process(format!("failed to execute qemu-img snapshot -c: {e}")))?;
+        if !out.status.success() {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            return Err(VmError::Disk(format!(
+                "qemu-img snapshot create failed: {}",
+                stderr.trim()
+            )));
+        }
+        Ok(())
+    }
+
+    pub fn apply_snapshot(&self, path: &Path, name: &str) -> Result<(), VmError> {
+        let bin = self.require_binary()?;
+        let valid_name = validate_snapshot_name(name)?;
+        validate_disk_path(path)?;
+        let out = Command::new(bin)
+            .args(["snapshot", "-a", &valid_name])
+            .arg(path)
+            .output()
+            .map_err(|e| VmError::Process(format!("failed to execute qemu-img snapshot -a: {e}")))?;
+        if !out.status.success() {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            return Err(VmError::Disk(format!(
+                "qemu-img snapshot apply failed: {}",
+                stderr.trim()
+            )));
+        }
+        Ok(())
+    }
+
+    pub fn delete_snapshot(&self, path: &Path, name: &str) -> Result<(), VmError> {
+        let bin = self.require_binary()?;
+        let valid_name = validate_snapshot_name(name)?;
+        validate_disk_path(path)?;
+        let out = Command::new(bin)
+            .args(["snapshot", "-d", &valid_name])
+            .arg(path)
+            .output()
+            .map_err(|e| VmError::Process(format!("failed to execute qemu-img snapshot -d: {e}")))?;
+        if !out.status.success() {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            return Err(VmError::Disk(format!(
+                "qemu-img snapshot delete failed: {}",
+                stderr.trim()
+            )));
+        }
+        Ok(())
+    }
+
+    pub fn list_snapshots(&self, path: &Path) -> Result<Vec<SnapshotEntry>, VmError> {
+        let bin = self.require_binary()?;
+        validate_disk_path(path)?;
+        let out = Command::new(bin)
+            .args(["snapshot", "-l"])
+            .arg(path)
+            .output()
+            .map_err(|e| VmError::Process(format!("failed to execute qemu-img snapshot -l: {e}")))?;
+        if !out.status.success() {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            return Err(VmError::Disk(format!(
+                "qemu-img snapshot list failed: {}",
+                stderr.trim()
+            )));
+        }
+        Ok(parse_qemu_img_snapshot_list(&String::from_utf8_lossy(&out.stdout)))
+    }
+}
+
+pub fn validate_snapshot_name(name: &str) -> Result<String, VmError> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed.len() > 64 {
+        return Err(VmError::Disk(
+            "snapshot name must be 1–64 characters".to_string(),
+        ));
+    }
+    if !trimmed
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err(VmError::Disk(
+            "snapshot name may only contain letters, digits, '-' and '_'".to_string(),
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+pub fn parse_qemu_img_snapshot_list(output: &str) -> Vec<SnapshotEntry> {
+    let mut entries = Vec::new();
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with("Snapshot list:") || trimmed.starts_with("ID") {
+            continue;
+        }
+        let cols: Vec<&str> = trimmed.split_whitespace().collect();
+        if cols.len() >= 5 && cols[0].bytes().all(|b| b.is_ascii_digit()) {
+            let name = cols[1].to_string();
+            let created_at = Some(format!("{} {}", cols[3], cols[4]));
+            entries.push(SnapshotEntry {
+                name,
+                kind: "qcow2".to_string(),
+                size_bytes: None,
+                created_at,
+            });
+        }
+    }
+    entries
 }
 
 pub fn validate_disk_format(format: &str) -> Result<&'static str, VmError> {
@@ -257,5 +380,19 @@ mod tests {
             .create_disk(Path::new("disk.qcow2"), 4, "qcow2")
             .unwrap_err();
         assert!(matches!(err, VmError::QemuImgNotInstalled));
+    }
+
+    #[test]
+    fn validates_and_parses_snapshot_names_and_lists() {
+        assert_eq!(validate_snapshot_name("clean-boot_1").unwrap(), "clean-boot_1");
+        assert!(validate_snapshot_name("").is_err());
+        assert!(validate_snapshot_name("../evil").is_err());
+        assert!(validate_snapshot_name("bad;name").is_err());
+
+        let sample = "Snapshot list:\nID        TAG               VM SIZE                DATE       VM CLOCK\n1         baseline          0 B                    2026-12-23 15:00:00   00:00:00.000\n";
+        let list = parse_qemu_img_snapshot_list(sample);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].name, "baseline");
+        assert_eq!(list[0].kind, "qcow2");
     }
 }

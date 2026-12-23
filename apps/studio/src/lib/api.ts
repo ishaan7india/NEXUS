@@ -14,9 +14,12 @@ import type {
   DoctorReport,
   NexusOsDiscoveryReport,
   OsEntry,
+  SettingsPatch,
   SettingsSnapshot,
+  SnapshotEntry,
   StorageSummary,
   SystemReport,
+  VmExportBundle,
   VmInspectReport,
   VmRecord,
   VmStatusView,
@@ -66,6 +69,26 @@ export const nexusApi = {
     call<string[]>('get_vm_logs', { id, lines }),
   clearVmLogs: (id: string, confirmed: boolean) =>
     call<void>('clear_vm_logs', { id, confirmed }),
+  pauseVm: (id: string) => call<VmStatusView>('pause_vm', { id }),
+  resumeVm: (id: string) => call<VmStatusView>('resume_vm', { id }),
+  restartVm: (id: string, forceMemory = false) =>
+    call<VmStatusView>('restart_vm', { id, forceMemory }),
+  setVmDisplayBackend: (id: string, backend: string) =>
+    call<VmRecord>('set_vm_display_backend', { id, backend }),
+  vmSerialSend: (id: string, command: string, waitSecs = 3) =>
+    call<string>('vm_serial_send', { id, command, waitSecs }),
+  listVmSnapshots: (id: string) =>
+    call<SnapshotEntry[]>('list_vm_snapshots', { id }),
+  createVmSnapshot: (id: string, name: string) =>
+    call<SnapshotEntry>('create_vm_snapshot', { id, name }),
+  restoreVmSnapshot: (id: string, name: string) =>
+    call<void>('restore_vm_snapshot', { id, name }),
+  deleteVmSnapshot: (id: string, name: string, confirmed: boolean) =>
+    call<void>('delete_vm_snapshot', { id, name, confirmed }),
+  exportVmBundle: (id: string, destPath: string) =>
+    call<VmExportBundle>('export_vm_bundle', { id, destPath }),
+  saveSettings: (patch: SettingsPatch) =>
+    call<SettingsSnapshot>('save_settings', { patch }),
 
   getAndroidOverview: () => call<AndroidOverview>('get_android_overview'),
   createAndroidAvd: (payload: CreateAvdPayload) =>

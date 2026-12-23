@@ -98,6 +98,52 @@ pub enum VmCommands {
         #[arg(long)]
         delete_disk: bool,
     },
+    /// Pause a running VM via QMP `stop`.
+    Pause { vm_id: String },
+    /// Resume a paused VM via QMP `cont`.
+    Resume { vm_id: String },
+    /// Stop and restart a VM.
+    Restart {
+        vm_id: String,
+        #[arg(long)]
+        force_memory: bool,
+    },
+    /// Set VM display backend (none, gtk, or sdl).
+    Display {
+        vm_id: String,
+        backend: String,
+    },
+    /// Manage VM snapshots (qcow2 native or raw-copy ext4).
+    Snapshot {
+        #[command(subcommand)]
+        command: SnapshotSubcommands,
+    },
+    /// Export VM configuration bundle JSON (with disk SHA-256 metadata).
+    Export {
+        vm_id: String,
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Import VM configuration bundle JSON.
+    Import {
+        #[arg(long)]
+        bundle: PathBuf,
+        #[arg(long)]
+        name: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum SnapshotSubcommands {
+    List { vm_id: String },
+    Create { vm_id: String, name: String },
+    Restore { vm_id: String, name: String },
+    Delete {
+        vm_id: String,
+        name: String,
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 pub fn handle_vm(command: VmCommands, core: &NexusCore, as_json: bool) -> Result<(), String> {
@@ -387,6 +433,56 @@ pub fn handle_vm(command: VmCommands, core: &NexusCore, as_json: bool) -> Result
                     rec.id, rec.name
                 );
             }
+        }
+        VmCommands::Pause { vm_id } => {
+            let v = core.vm_pause(&vm_id).map_err(|e| e.to_string())?;
+            if as_json { print_json(&v)?; } else { println!("VM {} -> {}", v.id, v.state); }
+        }
+        VmCommands::Resume { vm_id } => {
+            let v = core.vm_resume(&vm_id).map_err(|e| e.to_string())?;
+            if as_json { print_json(&v)?; } else { println!("VM {} -> {}", v.id, v.state); }
+        }
+        VmCommands::Restart { vm_id, force_memory } => {
+            let v = core.vm_restart(&vm_id, force_memory).map_err(|e| e.to_string())?;
+            if as_json { print_json(&v)?; } else { println!("VM {} -> {} (PID {:?})", v.id, v.state, v.pid); }
+        }
+        VmCommands::Display { vm_id, backend } => {
+            let rec = core.vm_set_display_backend(&vm_id, &backend).map_err(|e| e.to_string())?;
+            if as_json { print_json(&rec)?; } else { println!("VM {} display_backend={}", rec.id, rec.display_backend); }
+        }
+        VmCommands::Snapshot { command } => match command {
+            SnapshotSubcommands::List { vm_id } => {
+                let list = core.vm_snapshot_list(&vm_id).map_err(|e| e.to_string())?;
+                if as_json {
+                    print_json(&list)?;
+                } else if list.is_empty() {
+                    println!("No snapshots for VM '{vm_id}'.");
+                } else {
+                    for s in list {
+                        println!("{:<24} {:<10} {}", s.name, s.kind, s.created_at.as_deref().unwrap_or("-"));
+                    }
+                }
+            }
+            SnapshotSubcommands::Create { vm_id, name } => {
+                let s = core.vm_snapshot_create(&vm_id, &name).map_err(|e| e.to_string())?;
+                if as_json { print_json(&s)?; } else { println!("Created snapshot '{}' ({}) on {vm_id}.", s.name, s.kind); }
+            }
+            SnapshotSubcommands::Restore { vm_id, name } => {
+                core.vm_snapshot_restore(&vm_id, &name).map_err(|e| e.to_string())?;
+                println!("Restored snapshot '{name}' on {vm_id}.");
+            }
+            SnapshotSubcommands::Delete { vm_id, name, yes } => {
+                core.vm_snapshot_delete(&vm_id, &name, yes).map_err(|e| e.to_string())?;
+                println!("Deleted snapshot '{name}' on {vm_id}.");
+            }
+        },
+        VmCommands::Export { vm_id, out } => {
+            let bundle = core.vm_export_bundle(&vm_id, &out).map_err(|e| e.to_string())?;
+            if as_json { print_json(&bundle)?; } else { println!("Exported VM '{}' to {}", bundle.vm.id, out.display()); }
+        }
+        VmCommands::Import { bundle, name } => {
+            let rec = core.vm_import_bundle(&bundle, name).map_err(|e| e.to_string())?;
+            if as_json { print_json(&rec)?; } else { println!("Imported VM '{}' ({})", rec.name, rec.id); }
         }
     }
     Ok(())

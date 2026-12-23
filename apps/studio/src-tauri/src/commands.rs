@@ -1,11 +1,12 @@
 use crate::state::AppState;
 use nexus_api::{Architecture, DoctorReport, OsEntry, OsType, SystemReport};
 use nexus_core::{
-    AlpineImageInfo, CreateNexusOsVmOptions, CreateVmOptions, SettingsSnapshot, StorageSummary,
-    VmInspectReport, VmStatusView, VmStopResult,
+    AlpineImageInfo, CreateNexusOsVmOptions, CreateVmOptions, SettingsPatch, SettingsSnapshot,
+    StorageSummary, VmExportBundle, VmInspectReport, VmStatusView, VmStopResult,
 };
 use nexus_device::{ActivityEntry, CreateDeviceRequest, DeviceRecord, VmRecord};
 use nexus_os_manager::nexus_os::{DiscoveredNexusOsImage, NexusOsDiscoveryReport};
+use nexus_vm::SnapshotEntry;
 use serde::Deserialize;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -64,6 +65,24 @@ where
             .lock()
             .map_err(|_| "internal backend lock poisoned".to_string())?;
         f(&guard)
+    })
+    .await
+    .map_err(|e| format!("background task failed: {e}"))?
+}
+
+async fn run_blocking_mut<T, F>(
+    core: Arc<Mutex<nexus_core::NexusCore>>,
+    f: F,
+) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce(&mut nexus_core::NexusCore) -> Result<T, String> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = core
+            .lock()
+            .map_err(|_| "internal backend lock poisoned".to_string())?;
+        f(&mut guard)
     })
     .await
     .map_err(|e| format!("background task failed: {e}"))?
@@ -309,6 +328,136 @@ pub async fn clear_vm_logs(
 ) -> Result<(), String> {
     run_blocking(state.core.clone(), move |c| {
         c.vm_clear_logs(&id, confirmed).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn pause_vm(state: State<'_, AppState>, id: String) -> Result<VmStatusView, String> {
+    run_blocking(state.core.clone(), move |c| {
+        c.vm_pause(&id).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn resume_vm(state: State<'_, AppState>, id: String) -> Result<VmStatusView, String> {
+    run_blocking(state.core.clone(), move |c| {
+        c.vm_resume(&id).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn restart_vm(
+    state: State<'_, AppState>,
+    id: String,
+    force_memory: Option<bool>,
+) -> Result<VmStatusView, String> {
+    let force = force_memory.unwrap_or(false);
+    run_blocking(state.core.clone(), move |c| {
+        c.vm_restart(&id, force).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn set_vm_display_backend(
+    state: State<'_, AppState>,
+    id: String,
+    backend: String,
+) -> Result<VmRecord, String> {
+    run_blocking(state.core.clone(), move |c| {
+        c.vm_set_display_backend(&id, &backend)
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn vm_serial_send(
+    state: State<'_, AppState>,
+    id: String,
+    command: String,
+    wait_secs: Option<u64>,
+) -> Result<String, String> {
+    let wait = wait_secs.unwrap_or(3).clamp(1, 15);
+    run_blocking(state.core.clone(), move |c| {
+        c.vm_serial_send(&id, &command, wait)
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn list_vm_snapshots(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<Vec<SnapshotEntry>, String> {
+    run_blocking(state.core.clone(), move |c| {
+        c.vm_snapshot_list(&id).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn create_vm_snapshot(
+    state: State<'_, AppState>,
+    id: String,
+    name: String,
+) -> Result<SnapshotEntry, String> {
+    run_blocking(state.core.clone(), move |c| {
+        c.vm_snapshot_create(&id, &name).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn restore_vm_snapshot(
+    state: State<'_, AppState>,
+    id: String,
+    name: String,
+) -> Result<(), String> {
+    run_blocking(state.core.clone(), move |c| {
+        c.vm_snapshot_restore(&id, &name).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn delete_vm_snapshot(
+    state: State<'_, AppState>,
+    id: String,
+    name: String,
+    confirmed: bool,
+) -> Result<(), String> {
+    run_blocking(state.core.clone(), move |c| {
+        c.vm_snapshot_delete(&id, &name, confirmed)
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn export_vm_bundle(
+    state: State<'_, AppState>,
+    id: String,
+    dest_path: String,
+) -> Result<VmExportBundle, String> {
+    run_blocking(state.core.clone(), move |c| {
+        c.vm_export_bundle(&id, &PathBuf::from(dest_path))
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn save_settings(
+    state: State<'_, AppState>,
+    patch: SettingsPatch,
+) -> Result<SettingsSnapshot, String> {
+    run_blocking_mut(state.core.clone(), move |c| {
+        c.save_local_settings(&patch).map_err(|e| e.to_string())
     })
     .await
 }

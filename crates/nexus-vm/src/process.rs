@@ -215,11 +215,48 @@ pub fn send_qmp_command(port: u16, command: &str) -> Result<(), VmError> {
     stream.flush()?;
     let mut cmd_reply = String::new();
     let _ = reader.read_line(&mut cmd_reply);
+    if cmd_reply.contains("\"error\"") {
+        return Err(VmError::Process(format!(
+            "QMP command '{command}' failed: {}",
+            cmd_reply.trim()
+        )));
+    }
     Ok(())
 }
 
-/// Stops a VM gracefully via QMP (`system_powerdown` -> `quit`), falling back to forced kill.
-/// Returns `true` if stopped gracefully, `false` if forced termination was required.
+/// Pauses a running/booted VM via QMP `stop`.
+pub fn pause_runtime_process(runtime: &mut VmRuntimeState) -> Result<(), VmError> {
+    let Some(pid) = runtime.pid.filter(|p| is_process_alive(*p)) else {
+        return Err(VmError::Process("VM is not running".to_string()));
+    };
+    let port = runtime
+        .qmp_port
+        .ok_or_else(|| VmError::Process(format!("VM PID {pid} has no QMP control port")))?;
+    send_qmp_command(port, "stop")?;
+    runtime.state = VmState::Paused;
+    Ok(())
+}
+
+/// Resumes a paused VM via QMP `cont`.
+pub fn resume_runtime_process(runtime: &mut VmRuntimeState) -> Result<(), VmError> {
+    let Some(pid) = runtime.pid.filter(|p| is_process_alive(*p)) else {
+        return Err(VmError::Process("VM is not running".to_string()));
+    };
+    let port = runtime
+        .qmp_port
+        .ok_or_else(|| VmError::Process(format!("VM PID {pid} has no QMP control port")))?;
+    send_qmp_command(port, "cont")?;
+    runtime.state = if runtime.boot_evidence.is_some() {
+        VmState::Booted
+    } else {
+        VmState::Running
+    };
+    Ok(())
+}
+
+/// Stops a VM gracefully via QMP (`system_powerdown`), falling back to QMP `quit` then forced kill.
+/// Returns `true` ONLY when `system_powerdown` completed clean guest shutdown before timeout
+/// (never marks QMP `quit` fallback as graceful guest shutdown).
 pub fn stop_runtime_process(
     runtime: &mut VmRuntimeState,
     force: bool,
@@ -243,14 +280,14 @@ pub fn stop_runtime_process(
 
     if !force {
         if let Some(port) = runtime.qmp_port {
-            let _ = send_qmp_command(port, "system_powerdown");
-            if wait_for_exit(pid, graceful_timeout) {
+            if send_qmp_command(port, "system_powerdown").is_ok()
+                && wait_for_exit(pid, graceful_timeout)
+            {
                 graceful = true;
             } else {
+                // QMP `quit` terminates QEMU without guaranteeing guest rcK / fs unmount.
                 let _ = send_qmp_command(port, "quit");
-                if wait_for_exit(pid, Duration::from_secs(3)) {
-                    graceful = true;
-                }
+                let _ = wait_for_exit(pid, Duration::from_secs(3));
             }
         }
     }

@@ -15,10 +15,14 @@ pub use discovery::{
     parse_qemu_accel_help, parse_qemu_cpu_help, parse_qemu_display_help, parse_qemu_machine_help,
     QemuDiscovery, QemuInstallation,
 };
-pub use disk::{parse_qemu_img_info_json, validate_disk_format, validate_disk_path, DiskInfo, QemuImgManager};
+pub use disk::{
+    parse_qemu_img_info_json, parse_qemu_img_snapshot_list, validate_disk_format,
+    validate_disk_path, validate_snapshot_name, DiskInfo, QemuImgManager, SnapshotEntry,
+};
 pub use process::{
-    allocate_local_qmp_port, is_process_alive, query_host_process_metrics, reconcile_runtime,
-    send_qmp_command, spawn_detached_process, stop_runtime_process, VmRuntimeState,
+    allocate_local_qmp_port, is_process_alive, pause_runtime_process, query_host_process_metrics,
+    reconcile_runtime, resume_runtime_process, send_qmp_command, spawn_detached_process,
+    stop_runtime_process, VmRuntimeState,
 };
 
 use async_trait::async_trait;

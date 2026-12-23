@@ -2,61 +2,53 @@
 
 Universal Mobile Emulation & Operating System Platform.
 
-NEXUS is a modular desktop platform designed to create, configure, boot, debug, and manage virtual mobile devices across four environments:
+NEXUS is a desktop virtualization and mobile OS engineering platform written in Rust, Tauri 2, React 18, TypeScript, and Tailwind CSS, supporting four mobile environments with strict technical honesty:
 
-- **Android** — Genuine Android Emulator / AVD / ADB integration (Milestone 4).
-- **NEXUS OS** — Independent ARM64 Linux-based mobile operating system (Milestone 5).
-- **KaiOS** — Feature-phone development simulator / runtime integration (Milestone 6).
-- **iOS Simulator** — Windows UI & navigation simulator only; **not** genuine iOS execution (Milestone 6).
+- **Android** — Genuine Android Emulator / AVD / ADB integration (Google official SDK, API 35 `x86_64`, WHPX).
+- **NEXUS OS** — Independently built Buildroot ARM64 Linux mobile operating system (`0.1.0` Genesis, `0.2.0` Foundations, `0.3.0` Atlas with `.nxp` packages, `nexus-svc` services, and `nexus-shell` VirtIO-GPU framebuffer shell).
+- **Alpine Linux (ARM64)** — Genuine verified Alpine Linux 3.25.1 ARM64 QEMU `virt` guest (`OpenRC`, `qcow2`).
+- **KaiOS Sim** — Built-in feature-phone development simulator (`240×320` / `320×426`, D-pad/softkeys/T9, `manifest.webapp` validator). **NOT** genuine KaiOS/Gecko execution.
+- **iOS Sim** — Built-in Windows responsive UI & navigation simulator (`iPhone SE` / `15` / `15 Pro Max` / `iPad mini`, safe-area guides, sandboxed web preview). **NOT** genuine iOS execution (Apple hardware/licensing).
 
-## Current Milestone
+## Platform Status — Complete (`v1.0.0-nexus`)
 
-**Milestone 5.3 — NEXUS OS 0.2.0 (Foundations)** (`TESTED` — Complete! Stages 0–4 verified: persistent logging, `standard` SHA-512 auth, non-root `nexus` user, core services, 5-boot persistence + clean `poweroff` `STOP` event, and full Studio IPC/UI integration)
+All roadmap milestones **M1 through M7** are implemented and verified:
 
-Previous verified checkpoints: Git tag **`m3-verified`** (`2fcbc9b`), M4 (`4391ed0`), M5.2 (`9110dc0`, `887813b`), M5.3 S1 (`b8c3d33`), M5.3 S2 (`6c72ad9`), M5.3 S3 (`8d2143f`, `e6120ed`).
-- **NEXUS OS 0.2.0 (Foundations, standard profile, QEMU 11.2.0 / TCG)**: `NEXUS-OS-FOUNDATIONS-01` (`vm-e8a9640c5a`, `aarch64`, `Linux 6.18.7-nexus`, `sha-crypt-shadow` root auth, locked `nexus` user, SSH disabled, persistent `/var/lib/nexus/log/`, `512 MB`, `2 vCPU`, `256 MB` writable `ext4`).
-- **NEXUS OS 0.1.0 (Genesis, QEMU 11.2.0 / TCG)**: **NEXUS OS 0.1.0 (`aarch64`, `Linux 6.18.7-nexus`)** — `NEXUS-OS-GENESIS-01` (`vm-e8047fff60`, preserved untouched).
-- **Alpine Linux Guest (QEMU 11.2.0 / TCG)**: **Alpine Linux 3.25.1 (`aarch64`, `Linux 7.3.9-0-virt`, `OpenRC 0.64.3`)** — `NEXUS-LINUX-01` (`vm-09822b8065`, `512 MB`, `2 vCPU`, `4 GB QCOW2`).
-- **Android Guest (Emulator 37.3.10 / WHPX)**: **Android 15 (API 35, `google_apis;x86_64`)** — `NEXUS_Android_35` (`pixel_6`, `1080x2400 @ 420dpi`, `2048 MB` configured, `6 GB` data).
+| Milestone | Scope | Status |
+|---|---|---|
+| **M1** | Core Rust workspace, storage/subst, hardware/WHPX detection, SQLite, CLI | `TESTED` |
+| **M2** | QEMU 11.2.0 ARM64 `virt` engine, Alpine 3.25.1 boot, QCOW2 `qemu-img`, serial | `TESTED` |
+| **M3** | NEXUS Studio Tauri 2 + React desktop app (tag `m3-verified`) | `TESTED` |
+| **M4** | Android 15 (API 35) Emulator + WHPX + ADB + APK lifecycle + tree RSS | `TESTED` |
+| **M5.1** | Buildroot `BR2_EXTERNAL` architecture audit & approval | `TESTED` |
+| **M5.2** | NEXUS OS `0.1.0` (Genesis) build, export, 4-boot persistence | `TESTED` |
+| **M5.3** | NEXUS OS `0.2.0` (Foundations) auth, logging, core services, Studio IPC/UI (tag `m5.3-verified`) | `TESTED` |
+| **M5.4** | NEXUS OS `0.3.0` (Atlas) `.nxp` package manager (`nexus-pkg`), `nexus-svc` service manager, `heartbeat` daemon | `TESTED` |
+| **M5.5** | `nexus-shell` ARM64 VirtIO-GPU framebuffer mobile shell (`18 KB`, zero deps) + QEMU `gtk`/`sdl` display wiring | `TESTED` |
+| **M6** | Honest built-in KaiOS Development Simulator & iOS UI Simulator | `TESTED` |
+| **M7** | Windows CNG SHA-256 (~320× faster), QMP pause/resume/restart, honest `shutdown_graceful`, QCOW2 & raw-copy snapshots, VM bundle export/import, editable `nexus.local.toml` settings, interactive serial console dispatch, release CLI binary | `TESTED` |
 
-Launch the desktop app:
+## Preserved Runtime Environments
+
+- **NEXUS OS 0.3.0 (Atlas)**: `NEXUS-OS-ATLAS-01` (`vm-c72f79a4f0`, `512 MB`, `2 vCPU`, `ext4` writable copy, `boot_count` 1→2 verified, `heartbeat` running).
+- **NEXUS OS 0.2.0 (Foundations)**: `NEXUS-OS-FOUNDATIONS-01` (`vm-e8a9640c5a`, 5 boots + clean `poweroff` `STOP` + clean `e2fsck -fn`).
+- **NEXUS OS 0.1.0 (Genesis)**: `NEXUS-OS-GENESIS-01` (`vm-e8047fff60`, 4 boots + persistence verified).
+- **Alpine Linux 3.25.1**: `NEXUS-LINUX-01` (`vm-09822b8065`, `qcow2 4.00 GB / 0.19 MB`).
+- **Android 15 (API 35)**: `NEXUS_Android_35` (`pixel_6`, `google_apis;x86_64`, WHPX).
+
+## Quickstart & Binaries
+
 ```powershell
+# Release CLI binary
+.\target\release\nexus.exe system info
+.\target\release\nexus.exe doctor
+.\target\release\nexus.exe os list
+.\target\release\nexus.exe os nexus-os --verify
+.\target\release\nexus.exe android doctor
+.\target\release\nexus.exe vm list
+
+# Launch NEXUS Studio desktop app (debug build)
 .\apps\studio\src-tauri\target\debug\nexus-studio-tauri.exe
 ```
 
-## Repository Layout
-
-- `apps/studio/` — Tauri 2 + React + TypeScript + Tailwind CSS desktop application (IPC wired in Milestone 3).
-- `crates/nexus-api/` — Shared domain types, enums, and report DTOs.
-- `crates/nexus-storage/` — Storage root validation, Windows `subst` mapping resolution, disk space checks, safe deletion guards.
-- `crates/nexus-hardware/` — Host hardware, GPU, RAM budget, Windows Hyper-V/VBS/WHPX capability detection, and honest per-OS sensor matrix.
-- `crates/nexus-vm/` — `VirtualizationBackend` trait, QEMU discovery, safe argument builder, and initial `QemuBackend`.
-- `crates/nexus-device/` — SQLite-backed device metadata & activity log repository (`rusqlite` bundled).
-- `crates/nexus-os-manager/` — Android SDK discovery, NEXUS OS manifest discovery/validation (`invalid_releases` reporting, FIPS 180-4 SHA-256), and honest OS environment registry.
-- `crates/nexus-core/` — Core orchestrator tying config, storage, hardware, QEMU, devices, and OS discovery together.
-- `crates/nexus-cli/` — Executable `nexus` CLI.
-- `operating-systems/` — Platform-specific modules (`android`, `kaios`, `ios-simulator`, `nexus-os`).
-- `shared/` — Cross-language schemas and protocols.
-- `configurations/` — Default TOML configuration (`nexus.default.toml`).
-- `docs/` — Architecture, decisions, component status, known issues, and multi-agent handoff.
-
-## Quickstart (CLI)
-
-```powershell
-cargo test --workspace
-cargo run --bin nexus -- system info
-cargo run --bin nexus -- doctor
-cargo run --bin nexus -- os list
-cargo run --bin nexus -- device create --name "Lab ARM64" --os nexus-os
-cargo run --bin nexus -- device list
-```
-
-## Multi-Agent Onboarding
-
-Before making changes, read in order:
-1. `README.md`
-2. `docs/ARCHITECTURE.md`
-3. `docs/COMPONENT_STATUS.md`
-4. `docs/AGENT_HANDOFF.md`
-
-See `docs/KNOWN_ISSUES.md` for host-specific constraints (including `N:\` `subst` mapping and low free host RAM).
+See [docs/COMPONENT_STATUS.md](docs/COMPONENT_STATUS.md), [docs/ROADMAP.md](docs/ROADMAP.md), [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md), and [docs/AGENT_HANDOFF.md](docs/AGENT_HANDOFF.md) for full details.

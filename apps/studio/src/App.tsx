@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Cpu,
+  Grid,
   Layers,
   LayoutDashboard,
   PlusCircle,
   Settings,
   Smartphone,
+  TabletSmartphone,
   Terminal,
 } from 'lucide-react';
 import { isTauriRuntime, nexusApi } from './lib/api';
@@ -18,7 +20,9 @@ import type {
   DoctorReport,
   NexusOsDiscoveryReport,
   OsEntry,
+  SettingsPatch,
   SettingsSnapshot,
+  SnapshotEntry,
   StorageSummary,
   SystemReport,
   VmInspectReport,
@@ -33,8 +37,20 @@ import { DeviceDetailsPage } from './pages/DeviceDetailsPage';
 import { ConsolePage } from './pages/ConsolePage';
 import { SettingsPage } from './pages/SettingsPage';
 import { AndroidPage } from './pages/AndroidPage';
+import { KaiOsSimulatorPage } from './pages/KaiOsSimulatorPage';
+import { IosSimulatorPage } from './pages/IosSimulatorPage';
 
-type Page = 'dashboard' | 'devices' | 'android' | 'create' | 'os' | 'details' | 'console' | 'settings';
+type Page =
+  | 'dashboard'
+  | 'devices'
+  | 'android'
+  | 'create'
+  | 'os'
+  | 'kaios'
+  | 'ios'
+  | 'details'
+  | 'console'
+  | 'settings';
 
 const NAV: Array<{ id: Page; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -42,6 +58,8 @@ const NAV: Array<{ id: Page; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'android', label: 'Android', icon: Cpu },
   { id: 'create', label: 'Create Device', icon: PlusCircle },
   { id: 'os', label: 'Operating Systems', icon: Layers },
+  { id: 'kaios', label: 'KaiOS Sim', icon: Grid },
+  { id: 'ios', label: 'iOS Sim', icon: TabletSmartphone },
   { id: 'console', label: 'Console', icon: Terminal },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
@@ -67,6 +85,7 @@ export default function App() {
 
   const [selectedVmId, setSelectedVmId] = useState<string | null>(null);
   const [inspectReport, setInspectReport] = useState<VmInspectReport | null>(null);
+  const [snapshots, setSnapshots] = useState<SnapshotEntry[]>([]);
   const [inspectLoading, setInspectLoading] = useState(false);
   const [logs, setLogs] = useState<string[]>([]);
   const [pollMs, setPollMs] = useState<number>(() => {
@@ -164,12 +183,14 @@ export default function App() {
     setPage('details');
     setInspectLoading(true);
     try {
-      const [insp, logLines] = await Promise.all([
+      const [insp, logLines, snapList] = await Promise.all([
         nexusApi.inspectVm(id),
         nexusApi.getVmLogs(id, 400),
+        nexusApi.listVmSnapshots(id),
       ]);
       setInspectReport(insp);
       setLogs(logLines);
+      setSnapshots(snapList);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -277,6 +298,110 @@ export default function App() {
     await nexusApi.clearVmLogs(selectedVmId, true);
     setLogs([]);
     showNotice('Serial console log cleared.');
+  };
+
+  const handlePauseVm = async (id: string) => {
+    setError(null);
+    setBusyVmId(id);
+    try {
+      await nexusApi.pauseVm(id);
+      showNotice(`Paused ${id}.`);
+      await openDetails(id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyVmId(null);
+    }
+  };
+
+  const handleResumeVm = async (id: string) => {
+    setError(null);
+    setBusyVmId(id);
+    try {
+      await nexusApi.resumeVm(id);
+      showNotice(`Resumed ${id}.`);
+      await openDetails(id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyVmId(null);
+    }
+  };
+
+  const handleRestartVm = async (id: string) => {
+    setError(null);
+    setBusyVmId(id);
+    try {
+      const view = await nexusApi.restartVm(id, false);
+      showNotice(`Restarted ${view.name} (${view.state}).`);
+      await openDetails(id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyVmId(null);
+    }
+  };
+
+  const handleSetDisplay = async (id: string, backend: string) => {
+    setError(null);
+    try {
+      await nexusApi.setVmDisplayBackend(id, backend);
+      showNotice(`Display backend updated to '${backend}'.`);
+      await openDetails(id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const handleCreateSnapshot = async (id: string, name: string) => {
+    setError(null);
+    try {
+      await nexusApi.createVmSnapshot(id, name);
+      showNotice(`Created snapshot '${name}'.`);
+      setSnapshots(await nexusApi.listVmSnapshots(id));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      throw e;
+    }
+  };
+
+  const handleRestoreSnapshot = async (id: string, name: string) => {
+    setError(null);
+    try {
+      await nexusApi.restoreVmSnapshot(id, name);
+      showNotice(`Restored snapshot '${name}'.`);
+      await openDetails(id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const handleDeleteSnapshot = async (id: string, name: string) => {
+    setError(null);
+    try {
+      await nexusApi.deleteVmSnapshot(id, name, true);
+      showNotice(`Deleted snapshot '${name}'.`);
+      setSnapshots(await nexusApi.listVmSnapshots(id));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const handleExportBundle = async (id: string) => {
+    setError(null);
+    try {
+      const dest = `N:\\NEXUS\\logs\\${id}-bundle.json`;
+      await nexusApi.exportVmBundle(id, dest);
+      showNotice(`Exported VM bundle to ${dest}.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const handleSaveSettings = async (patch: SettingsPatch) => {
+    const saved = await nexusApi.saveSettings(patch);
+    setSettings(saved);
+    showNotice('Saved overrides to configurations/nexus.local.toml.');
   };
 
   const activeVmCount = vms.filter((v) =>
@@ -434,16 +559,29 @@ export default function App() {
               />
             )}
 
+            {page === 'kaios' && <KaiOsSimulatorPage />}
+
+            {page === 'ios' && <IosSimulatorPage />}
+
             {page === 'details' && (
               <DeviceDetailsPage
                 report={inspectReport}
                 logs={logs}
+                snapshots={snapshots}
                 loading={inspectLoading}
                 busy={busyVmId === selectedVmId}
                 onBack={() => setPage('devices')}
                 onRefresh={() => selectedVmId && void openDetails(selectedVmId)}
                 onStart={(id) => void handleStartVm(id)}
                 onStop={(id) => void handleStopVm(id)}
+                onPause={(id) => void handlePauseVm(id)}
+                onResume={(id) => void handleResumeVm(id)}
+                onRestart={(id) => void handleRestartVm(id)}
+                onSetDisplay={(id, b) => void handleSetDisplay(id, b)}
+                onCreateSnapshot={handleCreateSnapshot}
+                onRestoreSnapshot={handleRestoreSnapshot}
+                onDeleteSnapshot={handleDeleteSnapshot}
+                onExportBundle={handleExportBundle}
                 onOpenConsole={(id) => void openConsole(id)}
               />
             )}
@@ -457,6 +595,7 @@ export default function App() {
                 onSelectVm={(id) => void openConsole(id)}
                 onRefreshLogs={() => void refreshVmsAndLogs()}
                 onClearLogs={handleClearLogs}
+                onSendCommand={(id, cmd) => nexusApi.vmSerialSend(id, cmd, 3)}
               />
             )}
 
@@ -466,6 +605,7 @@ export default function App() {
                 storage={storage}
                 pollMs={pollMs}
                 onChangePollMs={handlePollChange}
+                onSaveSettings={handleSaveSettings}
               />
             )}
           </div>

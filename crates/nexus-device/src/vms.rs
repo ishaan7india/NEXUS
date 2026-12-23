@@ -361,6 +361,15 @@ impl VmRepository {
         Ok(())
     }
 
+    pub fn set_display_backend(&self, id: &str, backend: &str) -> Result<(), DeviceError> {
+        let conn = self.conn.lock().expect("vm db mutex poisoned");
+        conn.execute(
+            "UPDATE vms SET display_backend = ?1, updated_at = ?2 WHERE id = ?3",
+            params![backend, Utc::now().to_rfc3339(), id],
+        )?;
+        Ok(())
+    }
+
     pub fn log_event(&self, id: &str, action: &str, detail: &str) -> Result<(), DeviceError> {
         let conn = self.conn.lock().expect("vm db mutex poisoned");
         conn.execute(

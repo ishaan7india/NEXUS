@@ -184,6 +184,34 @@ export interface CreateNexusOsVmPayload {
   ram_mb: number | null;
 }
 
+export interface SnapshotEntry {
+  name: string;
+  kind: string;
+  size_bytes: number | null;
+  created_at: string | null;
+}
+
+export interface VmExportBundle {
+  schema_version: number;
+  exported_at: string;
+  vm: VmRecord;
+  disk_sha256: string | null;
+  disk_size_bytes: number | null;
+}
+
+export interface SettingsPatch {
+  qemu_binary_dir?: string;
+  qemu_aarch64_path?: string;
+  qemu_img_path?: string;
+  android_sdk_dir?: string;
+  default_vm_ram_mb?: number;
+  max_vm_ram_mb?: number;
+  default_vm_vcpus?: number;
+  default_vm_disk_gb?: number;
+  min_host_headroom_mb?: number;
+  max_concurrent_heavy_vms?: number;
+}
+
 export interface AlpineImageInfo {
   version: string;
   arch: string;
