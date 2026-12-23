@@ -11,10 +11,11 @@ NEXUS is a modular desktop platform designed to create, configure, boot, debug, 
 
 ## Current Milestone
 
-**Milestone 5.2 — Minimal Bootable NEXUS OS** (`TESTED` — complete: genuine original ARM64 Linux `6.18.7-nexus` built via Buildroot `2026.02.3`, exported & SHA-256 verified, discovered via `manifest.json`, booted 4 times under QEMU `11.2.0` / TCG, interactive `nexus-info` executed, persistent writable `ext4` verified, clean `poweroff` & `e2fsck -fn` passed)
+**Milestone 5.3 — NEXUS OS 0.2.0 (Foundations)** (`IN_PROGRESS` — Stage 3 built, exported, 4-boot & negative-auth runtime-verified; interactive `root` login check handed to user before Stage 4 Studio integration)
 
-Previous verified checkpoints: Git tag **`m3-verified`** (`2fcbc9b`), M4 complete (`4391ed0`), M5.2 `BR2_EXTERNAL` checkpoint (`9110dc0`).
-- **NEXUS OS Guest (QEMU 11.2.0 / TCG)**: **NEXUS OS 0.1.0 (Genesis, `aarch64`, `Linux 6.18.7-nexus`, glibc, BusyBox init)** — `NEXUS-OS-GENESIS-01` (`vm-e8047fff60`, `512 MB`, `2 vCPU`, `256 MB` writable `ext4` `NEXUS_ROOT`).
+Previous verified checkpoints: Git tag **`m3-verified`** (`2fcbc9b`), M4 (`4391ed0`), M5.2 (`9110dc0`, `887813b`), M5.3 S1 (`b8c3d33`), M5.3 S2 (`6c72ad9`).
+- **NEXUS OS 0.2.0 (Foundations, standard profile, QEMU 11.2.0 / TCG)**: `NEXUS-OS-FOUNDATIONS-01` (`vm-e8a9640c5a`, `aarch64`, `Linux 6.18.7-nexus`, `sha-crypt-shadow` root auth, locked `nexus` user, SSH disabled, persistent `/var/lib/nexus/log/`, `512 MB`, `2 vCPU`, `256 MB` writable `ext4`).
+- **NEXUS OS 0.1.0 (Genesis, QEMU 11.2.0 / TCG)**: **NEXUS OS 0.1.0 (`aarch64`, `Linux 6.18.7-nexus`)** — `NEXUS-OS-GENESIS-01` (`vm-e8047fff60`, preserved untouched).
 - **Alpine Linux Guest (QEMU 11.2.0 / TCG)**: **Alpine Linux 3.25.1 (`aarch64`, `Linux 7.3.9-0-virt`, `OpenRC 0.64.3`)** — `NEXUS-LINUX-01` (`vm-09822b8065`, `512 MB`, `2 vCPU`, `4 GB QCOW2`).
 - **Android Guest (Emulator 37.3.10 / WHPX)**: **Android 15 (API 35, `google_apis;x86_64`)** — `NEXUS_Android_35` (`pixel_6`, `1080x2400 @ 420dpi`, `2048 MB` configured, `6 GB` data).
 

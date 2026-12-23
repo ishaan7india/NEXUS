@@ -1,7 +1,7 @@
 # Agent Handoff
 
 ## Current Milestone
-**Milestone 5.3 — NEXUS OS 0.2.0 Foundations** (`IN_PROGRESS` — Stages 0, 1 & 2 complete; **do NOT begin Stage 3 without approval**)
+**Milestone 5.3 — NEXUS OS 0.2.0 Foundations** (`IN_PROGRESS` — Stage 3 automated build/export/4-boot/auth-rejection/regression checks PASS; **awaiting user interactive `root` login verification and approval before Stage 4**)
 
 Previous verified milestones: M3 tag `m3-verified` (`2fcbc9b`), M4 (`4391ed0`), M5.2 `BR2_EXTERNAL` checkpoint (`9110dc0`), M5.2 integration & boot verification (`887813b`).
 
@@ -23,10 +23,24 @@ Previous verified milestones: M3 tag `m3-verified` (`2fcbc9b`), M4 (`4391ed0`), 
   - Updated untracked Stage 0 wrapper `scripts/build-nexus-os.sh` minimally to target `0_2` / `0_2_dev` defconfigs and report root-auth readiness (dry-run verified).
   - Verified via 10 isolated test suites in WSL2 `/tmp/nexus-stage2-test.*` (`ALL_STAGE2_TESTS_PASS`; zero Buildroot builds or VM boots).
 
+- **Stage 3 (`IMPLEMENTED` / automated runtime-verified — interactive user password login pending)**:
+  - **Standard Build** (`build-nexus-os.sh --profile standard --jlevel 4`, clean Linux `PATH`, no `make clean`): **`64s`**, downloaded `host-libxcrypt 4.5.2`, reused toolchain/glibc/OpenSSL/kernel, log `/home/nexus/nexus-build/logs/build-standard-20261223T140507Z.log`.
+  - **Exported `N:\NEXUS\images\nexus-os\0.2.0\`**:
+    - `Image`: `13,236,736 B`, SHA-256 `4e5177bfe740f9938d5ef7e5ffcd1a7ec1185eb57b750f436da229c75f1633ba`
+    - `rootfs.ext4`: `268,435,456 B`, SHA-256 `4a1573112be9887cfa66d9e5a7874472a31975a9a11717873dfda0352735252d` (re-verified immutable after 4 boots)
+    - `manifest.json`: schema v1, `build_profile: "standard"`, `root_auth: "sha-crypt-shadow"`, `non_root_user: "nexus"`, `ssh_enabled: false`.
+  - **Rootfs audit (`debugfs`)**: `/etc/shadow` `root` = valid `$6$` SHA-512 hash (len 106, never printed), `nexus` = `!` locked; `passwd`/`group` `1000:1000`; all 7 scripts `0755`; `/var/lib/nexus` `0755`, `/var/lib/nexus/config` `0755`, `/var/lib/nexus/log` `0750`, `/home/nexus` `0750` (`1000:1000`); zero SSH binaries.
+  - **Test VM `NEXUS-OS-FOUNDATIONS-01` (`vm-e8a9640c5a`)**: `arm64`/`virt`/`cortex-a57`/`2 vCPU`/`512 MB`/`tcg`, writable `N:\NEXUS\images\vm-e8a9640c5a.ext4`, host QEMU RSS `174 MB`.
+  - **4-boot runtime persistence**: `boot_count` `1 → 2 → 3 → 4` with 4 unique `boot_id`s (`7c01f6bc...`, `5be11b1e...`, `7dc881b3...`, `8292dca1...`); `debugfs` verified `boot.log` (`960 B`) & `boot-history.log` (`944 B`) retained all 4 boots, `current-boot.log` (`240 B`) held Boot #4 only, `system.conf` seeded on Boot #1.
+  - **Negative auth checks**: wrong `root` pw → `Login incorrect`; locked `nexus` → `login: bad salt`.
+  - **Known note**: QMP `system_powerdown` fell back to `quit` on ARM64 `virt` + BusyBox `init` (dirty journal recovered cleanly on next boot; use in-guest `poweroff` for clean `STOP` log & unmount).
+  - **Regressions**: `cargo test --workspace` **`47/47`**, `cargo build --bin nexus` **PASS**, Studio `npm.cmd run build` **PASS** (`8.21s`), Tauri `cargo check` **PASS** (`29.21s`).
+
 ## Preserved Verified Runtime State
-1. **NEXUS OS 0.1.0 (Genesis, QEMU 11.2.0 / TCG)**: `NEXUS-OS-GENESIS-01` (`vm-e8047fff60`, `vm-e8047fff60.ext4`, golden `images/nexus-os/0.1.0/` untouched, **`STOPPED`**).
-2. **Alpine Linux 3.25.1 (QEMU 11.2.0 / TCG)**: `NEXUS-LINUX-01` (`vm-09822b8065`, `vm-09822b8065.qcow2`, intact, **`STOPPED`**).
-3. **Android 15 / API 35 (Emulator 37.3.10 / WHPX)**: `NEXUS_Android_35` (intact, **`STOPPED`**).
+1. **NEXUS OS 0.2.0 (Foundations, QEMU 11.2.0 / TCG)**: `NEXUS-OS-FOUNDATIONS-01` (`vm-e8a9640c5a`, `vm-e8a9640c5a.ext4`, golden `images/nexus-os/0.2.0/` immutable, **`STOPPED`**).
+2. **NEXUS OS 0.1.0 (Genesis, QEMU 11.2.0 / TCG)**: `NEXUS-OS-GENESIS-01` (`vm-e8047fff60`, `vm-e8047fff60.ext4`, golden `images/nexus-os/0.1.0/` hash verified untouched, **`STOPPED`**).
+3. **Alpine Linux 3.25.1 (QEMU 11.2.0 / TCG)**: `NEXUS-LINUX-01` (`vm-09822b8065`, `vm-09822b8065.qcow2`, intact, **`STOPPED`**).
+4. **Android 15 / API 35 (Emulator 37.3.10 / WHPX)**: `NEXUS_Android_35` (intact, **`STOPPED`**).
 
 ## Exact Next Task (Do Not Start Automatically)
-- Await explicit approval to begin **M5.3 Stage 3 — Incremental Buildroot build (`0.2.0`), side-by-side export to `images/nexus-os/0.2.0/`, separate test VM creation, auth & multi-boot persistence verification**.
+- Complete user interactive `root` login verification on `vm-e8a9640c5a` (`nexus-info`, `nexus-health`, `nexus-config`, `passwd nexus`, `su - nexus`, `poweroff`), then await explicit approval for **M5.3 Stage 4 — Studio IPC & UI integration**.
