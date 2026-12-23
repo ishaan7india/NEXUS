@@ -38,8 +38,14 @@
      - [x] **VM created**: `NEXUS-OS-GENESIS-01` (`vm-e8047fff60`) provisioned from verified manifest with dedicated writable `vm-e8047fff60.ext4` copy (golden image immutable)
      - [x] **First boot verified**: Real ARM64 Linux `6.18.7-nexus` boot under QEMU `11.2.0` / TCG, `NEXUS_OS_BOOT_COMPLETE`, `nexus login:`, `root` login, `hostname=nexus`, `/etc/os-release`, rw `ext4` root, and live `nexus-info` execution
      - [x] **Persistent storage verified**: Across 4 boots, `/var/lib/nexus/boot-count` incremented `1` → `2` → `3` → `4`, `/var/lib/nexus/persist-check.txt` (`NEXUS_PERSIST_SENTINEL_OK`) survived clean `poweroff` + restart, `latest_run_slice` prevented stale marker matches, and read-only `e2fsck -fn` passed cleanly
-   - **M5.3+ — System Services, Persistent Logging, Display & Mobile Shell** (`PLANNED`)
-     - Fix `/var/log -> ../tmp` symlink so boot logs persist, harden dev root password, add system services, package format, Wayland/VirtIO-GPU graphical shell, and system apps
+   - **M5.3 — Foundations (`0.2.0`, `IN_PROGRESS`)**
+     - [x] **Stage 0 — Build Script & Warning Trace**: `scripts/build-nexus-os.sh` (incremental default, automatic `host-libopenssl -j1` guard, root refusal, manifest verify; dry-run tested); confirmed `rdinit=/init` warning is benign upstream Linux `6.18.7/init/main.c` default probe
+     - [x] **Stage 1 — Persistent Logging & Storage Layout** *(static + isolated POSIX tested; not yet built/booted)*: separate `board/nexus/qemu-arm64-virt-0.2/rootfs_overlay/` (`0.1.0` untouched), `/etc/nexus/logging.conf`, `/var/lib/nexus/log/` (`boot.log` 64 KiB×5, `boot-history.log` 32 KiB×3, `current-boot.log` 16 KiB), `nexus-log-rotate`, updated `S01`/`S20`/`S99`/`nexus-info`/`fstab`/`inittab`
+     - [ ] **Stage 2 — Authentication, `nexus` User & Core Services** (`PLANNED`)
+     - [ ] **Stage 3 — Incremental Build, Export (`0.2.0`) & Multi-Boot Validation** (`PLANNED`)
+     - [ ] **Stage 4 — Studio IPC & UI Integration** (`PLANNED`)
+     - [ ] **Stage 5 — Regression, Docs & Completion** (`PLANNED`)
+   - **M5.4+ — Package Format, Graphical Mobile Shell & Apps** (`PLANNED`)
 6. **Milestone 6 — Additional Platforms** (`PLANNED`)
    - KaiOS development simulator + runtime investigation
    - iOS UI & navigation development simulator (explicitly non-native)

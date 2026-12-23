@@ -1,0 +1,21 @@
+# /etc/inittab — NEXUS OS 0.2.0 (BusyBox init, ARM64 QEMU virt)
+
+# Core virtual filesystems & writable root mount
+::sysinit:/bin/mount -t proc proc /proc
+::sysinit:/bin/mount -o remount,rw /
+::sysinit:/bin/mkdir -p /dev/pts /dev/shm /run /tmp /var/lib/nexus /var/lib/nexus/log
+::sysinit:/bin/chmod 0755 /var/lib/nexus
+::sysinit:/bin/chmod 0750 /var/lib/nexus/log
+::sysinit:/bin/mount -a
+::sysinit:/bin/hostname -F /etc/hostname
+
+# Execute NEXUS OS startup services
+::sysinit:/etc/init.d/rcS
+
+# Serial PL011 login console (QEMU virt ttyAMA0)
+ttyAMA0::respawn:/sbin/getty -L ttyAMA0 115200 vt100
+
+# Clean shutdown sequence
+::shutdown:/etc/init.d/rcK
+::shutdown:/bin/sync
+::shutdown:/bin/umount -a -r

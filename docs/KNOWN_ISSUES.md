@@ -29,12 +29,12 @@
 14. **Studio Settings View Is Read-Only in Milestone 3**
     - Displays live paths/limits from `nexus.default.toml` / `nexus.local.toml` and persists only the UI poll interval locally. Editing TOML overrides from the UI can be added in a follow-up.
 15. **NEXUS OS 0.1.0 `/var/log` Is Symlinked to `tmpfs` (`/tmp`)**
-    - Buildroot's default skeleton sets `/var/log -> ../tmp`, so `/var/log/nexus-boot.log` resets on every reboot. `/var/lib/nexus/` IS on persistent writable `ext4` (verified: `boot-count` 1→4 and `persist-check.txt` survive clean `poweroff` + restart). Fix in M5.3 by moving `LOG_FILE` to `/var/lib/nexus/boot.log` or mounting a persistent `/var/log`.
+    - Verified in Buildroot `2026.02.3` `package/skeleton-init-sysv/skeleton/var/log -> ../tmp` (`cache`, `spool`, `tmp` also point to `../tmp`; `/var/lib` is the real persistent `ext4` directory). `0.1.0` remains untouched. In `0.2.0` (M5.3 Stage 1), `/var/log` is intentionally kept ephemeral for `syslogd`/`klogd`, while all authoritative NEXUS OS persistent logs move to `/var/lib/nexus/log/` with bounded rotation (`boot.log`: 64 KiB×5, `boot-history.log`: 32 KiB×3, `current-boot.log`: 16 KiB; worst-case ~528 KiB). Runtime guest verification pending M5.3 Stage 3.
 16. **NEXUS OS 0.1.0 Dev Serial Root Password Is Empty**
     - `BR2_TARGET_GENERIC_ROOT_PASSWD=""` allows passwordless `root` login on `ttyAMA0` for M5.2 bring-up/debugging (noted in `/etc/motd`). Must be hardened before any non-dev or networked release.
 17. **Buildroot `host-libopenssl-3.6.2` Parallel Install Race (`-j4`)**
     - Under `BR2_JLEVEL=4`, `host-libopenssl-3.6.2` hit `providers/libdefault.a: archive has no index` during parallel `make install`. Workaround verified: `make host-libopenssl-dirclean && make BR2_JLEVEL=1 host-libopenssl`, then resume `make`.
-18. **Kernel Cmdline Still Carries Legacy `rdinit=/init` Ignored Warning**
-    - `manifest.json` omits `rdinit=/init`, though the kernel logged `check access for rdinit=/init failed: -2, ignoring` harmlessly (likely built-in/default fallback) before mounting `/dev/vda` and executing `/sbin/init`. Clean up in M5.3 if desired.
+18. **Kernel Prints Benign `check access for rdinit=/init failed: -2, ignoring` Warning**
+    - Confirmed in M5.3 Stage 0: `vm.json`, `manifest.json`, and Linux `6.18.7` `.config` (`CONFIG_CMDLINE=""`) contain **no** `rdinit=/init`. The warning originates from upstream Linux `6.18.7/init/main.c` (`line 164` default `ramdisk_execute_command = "/init"`, `line 1607` fallback to `prepare_namespace()`) when booting directly onto an `ext4` block root without an initramfs. Harmless; no kernel patch required.
 19. **Pure-Rust SHA-256 Verification Speed in Unoptimized Debug Builds**
     - `nexus os nexus-os --verify` and `nexus vm create --from-nexus-os` stream SHA-256 over the `256 MB` `rootfs.ext4` using a dependency-free pure-Rust FIPS 180-4 implementation. Fast in `--release`, ~30–45s in unoptimized debug builds.

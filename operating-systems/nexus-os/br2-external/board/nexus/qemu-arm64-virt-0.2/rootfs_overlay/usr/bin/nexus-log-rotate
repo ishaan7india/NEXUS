@@ -1,0 +1,107 @@
+#!/bin/sh
+# nexus-log-rotate — Lightweight POSIX/BusyBox bounded log rotator.
+#
+# Usage: nexus-log-rotate <log-file> <max-bytes> <max-backups>
+#
+# Safety guarantees:
+# - Only touches <log-file>, <log-file>.1..<max-backups>, and <log-file>.tmp.*
+# - Never deletes unrelated files in the parent directory.
+# - Cleans up stale temporary files left by interrupted previous runs.
+# - Uses atomic mv within the same directory when rotating archives.
+# - Never crashes if the target file or parent directory is missing/read-only.
+
+set -u
+
+LOG_FILE="${1:-}"
+MAX_BYTES="${2:-65536}"
+MAX_BACKUPS="${3:-3}"
+
+if [ -z "${LOG_FILE}" ]; then
+    echo "usage: nexus-log-rotate <log-file> <max-bytes> <max-backups>" >&2
+    exit 2
+fi
+
+case "${MAX_BYTES}" in
+    ''|*[!0-9]*) echo "nexus-log-rotate: invalid max-bytes '${MAX_BYTES}'" >&2; exit 2 ;;
+esac
+case "${MAX_BACKUPS}" in
+    ''|*[!0-9]*) echo "nexus-log-rotate: invalid max-backups '${MAX_BACKUPS}'" >&2; exit 2 ;;
+esac
+
+if [ "${MAX_BYTES}" -le 0 ]; then
+    echo "nexus-log-rotate: max-bytes must be > 0" >&2
+    exit 2
+fi
+
+# Clean up any interrupted temp files belonging strictly to THIS log file.
+for tmp_f in "${LOG_FILE}".tmp.*; do
+    if [ -e "${tmp_f}" ]; then
+        rm -f "${tmp_f}" 2>/dev/null || true
+    fi
+done
+
+if [ ! -f "${LOG_FILE}" ]; then
+    exit 0
+fi
+
+# Read byte size with BusyBox-compatible wc -c.
+CUR_SIZE="$(wc -c < "${LOG_FILE}" 2>/dev/null | tr -d '[:space:]')"
+case "${CUR_SIZE}" in
+    ''|*[!0-9]*) exit 0 ;;
+esac
+
+if [ "${CUR_SIZE}" -lt "${MAX_BYTES}" ]; then
+    exit 0
+fi
+
+LOG_DIR="$(dirname "${LOG_FILE}")"
+if [ ! -w "${LOG_DIR}" ] || [ ! -w "${LOG_FILE}" ]; then
+    exit 0
+fi
+
+umask 027
+
+if [ "${MAX_BACKUPS}" -eq 0 ]; then
+    TMP_NEW="${LOG_FILE}.tmp.$$"
+    if : > "${TMP_NEW}" 2>/dev/null; then
+        chmod 0640 "${TMP_NEW}" 2>/dev/null || true
+        mv -f "${TMP_NEW}" "${LOG_FILE}" 2>/dev/null || rm -f "${TMP_NEW}" 2>/dev/null || true
+    fi
+    exit 0
+fi
+
+# Drop oldest backup beyond MAX_BACKUPS if present.
+OLDEST="${LOG_FILE}.${MAX_BACKUPS}"
+if [ -f "${OLDEST}" ]; then
+    rm -f "${OLDEST}" 2>/dev/null || true
+fi
+
+# Shift archives: .(N-1) -> .N down to .1 -> .2.
+IDX=$((MAX_BACKUPS - 1))
+while [ "${IDX}" -ge 1 ]; do
+    SRC="${LOG_FILE}.${IDX}"
+    DST="${LOG_FILE}.$((IDX + 1))"
+    if [ -f "${SRC}" ]; then
+        mv -f "${SRC}" "${DST}" 2>/dev/null || true
+    fi
+    IDX=$((IDX - 1))
+done
+
+# Move active log to .1 and install a fresh empty active log atomically.
+if mv -f "${LOG_FILE}" "${LOG_FILE}.1" 2>/dev/null; then
+    chmod 0640 "${LOG_FILE}.1" 2>/dev/null || true
+    TMP_NEW="${LOG_FILE}.tmp.$$"
+    if : > "${TMP_NEW}" 2>/dev/null; then
+        chmod 0640 "${TMP_NEW}" 2>/dev/null || true
+        mv -f "${TMP_NEW}" "${LOG_FILE}" 2>/dev/null || rm -f "${TMP_NEW}" 2>/dev/null || true
+    fi
+fi
+
+# Enforce strict upper bound if any stale higher-numbered backups exist for this exact log.
+EXTRA=$((MAX_BACKUPS + 1))
+while [ -f "${LOG_FILE}.${EXTRA}" ]; do
+    rm -f "${LOG_FILE}.${EXTRA}" 2>/dev/null || true
+    EXTRA=$((EXTRA + 1))
+done
+
+exit 0
