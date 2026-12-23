@@ -1,0 +1,365 @@
+#!/bin/sh
+# nexus-config — Persistent key-value configuration manager for NEXUS OS 0.3.0.
+#
+# Security guarantees:
+# - Never uses `eval` or shell-sourcing (`.`) to read configuration.
+# - Restricts keys to an explicit allowlist and rejects shell metacharacters.
+# - Atomic updates via temporary file + chmod + mv (existing file preserved on error).
+# - Non-root users can read/list/validate; writes require writable config storage (root).
+
+set -u
+
+STATE_DIR="${NEXUS_STATE_DIR:-/var/lib/nexus}"
+CONFIG_DIR="${NEXUS_CONFIG_DIR:-${STATE_DIR}/config}"
+CONFIG_FILE="${NEXUS_CONFIG_FILE:-${CONFIG_DIR}/system.conf}"
+DEFAULT_FILE="${NEXUS_CONFIG_DEFAULT:-/etc/nexus/system.conf.default}"
+
+usage() {
+    cat <<'EOF'
+Usage: nexus-config <command> [args]
+
+Commands:
+  get <key>             Read value for an approved configuration key
+  set <key> <value>     Validate and atomically persist a configuration entry
+  list                  List valid approved configuration entries
+  validate              Validate configuration file format and entries
+  path                  Print active configuration file path
+EOF
+}
+
+is_approved_key() {
+    case "$1" in
+        device.name|device.locale|device.timezone|logging.level|logging.retention_days|health.interval_seconds|system.description)
+            return 0
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
+
+# Reject control characters, shell metacharacters, quotes, backslashes, and newlines.
+has_unsafe_chars() {
+    val="$1"
+    case "${val}" in
+        *'$'*|*'`'*|*';'*|*'|'*|*'&'*|*'<'*|*'>'*|*'\\'*|*"'"*|*'"'*|*'('*|*')'*|*'{'*|*'}'*|*'['*|*']'*|*'!'*|*'?'*|*'*'*|*'~'*)
+            return 0
+            ;;
+    esac
+    # Reject ASCII control chars / newlines / tabs via POSIX character class.
+    nl="$(printf '\nx')"
+    nl="${nl%x}"
+    case "${val}" in
+        *"${nl}"*|*[[:cntrl:]]*)
+            return 0
+            ;;
+    esac
+    return 1
+}
+
+validate_value() {
+    key="$1"
+    val="$2"
+    if has_unsafe_chars "${val}"; then
+        echo "nexus-config: rejected unsafe characters in value for '${key}'" >&2
+        return 1
+    fi
+    case "${key}" in
+        device.name)
+            if [ -z "${val}" ] || [ "${#val}" -gt 64 ]; then
+                echo "nexus-config: device.name must be 1..64 characters" >&2
+                return 1
+            fi
+            case "${val}" in
+                *[!A-Za-z0-9._\ -]*)
+                    echo "nexus-config: device.name allows only [A-Za-z0-9._ -]" >&2
+                    return 1
+                    ;;
+            esac
+            ;;
+        device.locale)
+            if [ -z "${val}" ] || [ "${#val}" -gt 32 ]; then
+                echo "nexus-config: device.locale must be 1..32 characters" >&2
+                return 1
+            fi
+            case "${val}" in
+                *[!A-Za-z0-9._@-]*)
+                    echo "nexus-config: device.locale allows only [A-Za-z0-9._@-]" >&2
+                    return 1
+                    ;;
+            esac
+            ;;
+        device.timezone)
+            if [ -z "${val}" ] || [ "${#val}" -gt 64 ]; then
+                echo "nexus-config: device.timezone must be 1..64 characters" >&2
+                return 1
+            fi
+            case "${val}" in
+                *[!A-Za-z0-9/_+-]*)
+                    echo "nexus-config: device.timezone allows only [A-Za-z0-9/_+-]" >&2
+                    return 1
+                    ;;
+            esac
+            ;;
+        logging.level)
+            case "${val}" in
+                debug|info|warn|error) ;;
+                *)
+                    echo "nexus-config: logging.level must be one of: debug, info, warn, error" >&2
+                    return 1
+                    ;;
+            esac
+            ;;
+        logging.retention_days)
+            case "${val}" in
+                ''|*[!0-9]*)
+                    echo "nexus-config: logging.retention_days must be an integer 1..365" >&2
+                    return 1
+                    ;;
+            esac
+            if [ "${val}" -lt 1 ] || [ "${val}" -gt 365 ]; then
+                echo "nexus-config: logging.retention_days must be 1..365" >&2
+                return 1
+            fi
+            ;;
+        health.interval_seconds)
+            case "${val}" in
+                ''|*[!0-9]*)
+                    echo "nexus-config: health.interval_seconds must be an integer 10..86400" >&2
+                    return 1
+                    ;;
+            esac
+            if [ "${val}" -lt 10 ] || [ "${val}" -gt 86400 ]; then
+                echo "nexus-config: health.interval_seconds must be 10..86400" >&2
+                return 1
+            fi
+            ;;
+        system.description)
+            if [ "${#val}" -gt 120 ]; then
+                echo "nexus-config: system.description must be <= 120 characters" >&2
+                return 1
+            fi
+            case "${val}" in
+                *[!A-Za-z0-9._\ ,:/-]*)
+                    echo "nexus-config: system.description allows only [A-Za-z0-9._ ,:/-]" >&2
+                    return 1
+                    ;;
+            esac
+            ;;
+        *)
+            echo "nexus-config: unapproved key '${key}'" >&2
+            return 1
+            ;;
+    esac
+    return 0
+}
+
+parse_config_source() {
+    if [ -r "${CONFIG_FILE}" ]; then
+        echo "${CONFIG_FILE}"
+        return 0
+    fi
+    if [ -r "${DEFAULT_FILE}" ]; then
+        echo "${DEFAULT_FILE}"
+        return 0
+    fi
+    return 1
+}
+
+cmd="${1:-}"
+case "${cmd}" in
+    path)
+        echo "${CONFIG_FILE}"
+        ;;
+    get)
+        key="${2:-}"
+        if [ -z "${key}" ]; then
+            usage >&2
+            exit 2
+        fi
+        if ! is_approved_key "${key}"; then
+            echo "nexus-config: unapproved key '${key}'" >&2
+            exit 2
+        fi
+        src="$(parse_config_source 2>/dev/null || true)"
+        if [ -z "${src}" ]; then
+            echo "nexus-config: configuration file not found (${CONFIG_FILE})" >&2
+            exit 1
+        fi
+        found=0
+        result=""
+        while IFS= read -r line || [ -n "${line}" ]; do
+            case "${line}" in
+                ''|'#'*) continue ;;
+                "${key}="*)
+                    val="${line#*=}"
+                    if validate_value "${key}" "${val}" 2>/dev/null; then
+                        result="${val}"
+                        found=1
+                    else
+                        echo "nexus-config: warning: ignoring invalid stored value for '${key}'" >&2
+                    fi
+                    ;;
+            esac
+        done < "${src}"
+        if [ "${found}" -eq 1 ]; then
+            printf '%s\n' "${result}"
+            exit 0
+        fi
+        echo "nexus-config: key '${key}' not set" >&2
+        exit 1
+        ;;
+    list)
+        src="$(parse_config_source 2>/dev/null || true)"
+        if [ -z "${src}" ]; then
+            echo "nexus-config: no readable configuration file found" >&2
+            exit 1
+        fi
+        while IFS= read -r line || [ -n "${line}" ]; do
+            case "${line}" in
+                ''|'#'*) continue ;;
+                *=*)
+                    k="${line%%=*}"
+                    v="${line#*=}"
+                    if is_approved_key "${k}" && validate_value "${k}" "${v}" 2>/dev/null; then
+                        printf '%s=%s\n' "${k}" "${v}"
+                    else
+                        echo "nexus-config: warning: skipping invalid entry for '${k}'" >&2
+                    fi
+                    ;;
+                *)
+                    echo "nexus-config: warning: skipping malformed line" >&2
+                    ;;
+            esac
+        done < "${src}"
+        ;;
+    validate)
+        src="${2:-${CONFIG_FILE}}"
+        if [ ! -r "${src}" ]; then
+            echo "INVALID: file not readable: ${src}" >&2
+            exit 1
+        fi
+        lineno=0
+        errors=0
+        while IFS= read -r line || [ -n "${line}" ]; do
+            lineno=$((lineno + 1))
+            case "${line}" in
+                ''|'#'*) continue ;;
+                *=*)
+                    k="${line%%=*}"
+                    v="${line#*=}"
+                    if ! is_approved_key "${k}"; then
+                        echo "INVALID line ${lineno}: unapproved key '${k}'" >&2
+                        errors=$((errors + 1))
+                    elif ! validate_value "${k}" "${v}" 2>&1 | sed "s/^/INVALID line ${lineno}: /" >&2; then
+                        errors=$((errors + 1))
+                    fi
+                    ;;
+                *)
+                    echo "INVALID line ${lineno}: expected key=value" >&2
+                    errors=$((errors + 1))
+                    ;;
+            esac
+        done < "${src}"
+        if [ "${errors}" -gt 0 ]; then
+            echo "CONFIG_INVALID errors=${errors} file=${src}" >&2
+            exit 1
+        fi
+        echo "CONFIG_VALID file=${src}"
+        ;;
+    set)
+        key="${2:-}"
+        if [ "$#" -lt 3 ] || [ -z "${key}" ]; then
+            usage >&2
+            exit 2
+        fi
+        shift 2
+        val="$*"
+        if ! is_approved_key "${key}"; then
+            echo "nexus-config: unapproved key '${key}'" >&2
+            exit 2
+        fi
+        if ! validate_value "${key}" "${val}"; then
+            exit 2
+        fi
+        if [ ! -d "${CONFIG_DIR}" ]; then
+            if ! mkdir -p "${CONFIG_DIR}" 2>/dev/null; then
+                echo "nexus-config: permission denied or cannot create ${CONFIG_DIR}" >&2
+                exit 1
+            fi
+        fi
+        if [ ! -w "${CONFIG_DIR}" ]; then
+            echo "nexus-config: config directory is not writable (root privileges required): ${CONFIG_DIR}" >&2
+            exit 1
+        fi
+        if [ -e "${CONFIG_FILE}" ] && [ ! -w "${CONFIG_FILE}" ]; then
+            echo "nexus-config: config file is not writable (root privileges required): ${CONFIG_FILE}" >&2
+            exit 1
+        fi
+
+        TMP_FILE="${CONFIG_FILE}.tmp.$$"
+        trap 'rm -f "${TMP_FILE}" 2>/dev/null || true' EXIT INT TERM
+
+        umask 022
+        {
+            echo "# NEXUS OS persistent system configuration (managed by nexus-config)"
+            updated=0
+            if [ -r "${CONFIG_FILE}" ]; then
+                while IFS= read -r line || [ -n "${line}" ]; do
+                    case "${line}" in
+                        ''|'# NEXUS OS persistent system configuration'*) continue ;;
+                        "${key}="*)
+                            if [ "${updated}" -eq 0 ]; then
+                                printf '%s=%s\n' "${key}" "${val}"
+                                updated=1
+                            fi
+                            ;;
+                        *)
+                            printf '%s\n' "${line}"
+                            ;;
+                    esac
+                done < "${CONFIG_FILE}"
+            elif [ -r "${DEFAULT_FILE}" ]; then
+                while IFS= read -r line || [ -n "${line}" ]; do
+                    case "${line}" in
+                        ''|'#'*) continue ;;
+                        "${key}="*)
+                            if [ "${updated}" -eq 0 ]; then
+                                printf '%s=%s\n' "${key}" "${val}"
+                                updated=1
+                            fi
+                            ;;
+                        *)
+                            printf '%s\n' "${line}"
+                            ;;
+                    esac
+                done < "${DEFAULT_FILE}"
+            fi
+            if [ "${updated}" -eq 0 ]; then
+                printf '%s=%s\n' "${key}" "${val}"
+            fi
+        } > "${TMP_FILE}" || {
+            echo "nexus-config: failed to write temporary file" >&2
+            exit 1
+        }
+
+        chmod 0644 "${TMP_FILE}" 2>/dev/null || true
+        if ! mv -f "${TMP_FILE}" "${CONFIG_FILE}" 2>/dev/null; then
+            echo "nexus-config: failed to commit configuration update" >&2
+            exit 1
+        fi
+        sync 2>/dev/null || true
+        trap - EXIT INT TERM
+        printf '%s=%s\n' "${key}" "${val}"
+        ;;
+    -h|--help|'')
+        usage
+        [ -n "${cmd}" ] && exit 0 || exit 2
+        ;;
+    *)
+        echo "nexus-config: unknown command '${cmd}'" >&2
+        usage >&2
+        exit 2
+        ;;
+esac
+exit 0

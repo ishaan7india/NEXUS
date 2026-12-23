@@ -1,0 +1,7 @@
+============================================================
+  NEXUS OS 0.4.0 (Beacon) — ARM64 QEMU virt (v1.1)
+  Power:    nexus-powerd (GPIO KEY_POWER -> clean QMP stop)
+  Services: nexus-info | nexus-health | nexus-config
+  Packages: nexus-pkg  | Services: nexus-svc
+  Shell:    nexus-shell (VirtIO-GPU /dev/fb0 mobile shell)
+============================================================

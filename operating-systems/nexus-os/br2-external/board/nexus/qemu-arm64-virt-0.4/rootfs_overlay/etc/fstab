@@ -1,0 +1,12 @@
+# /etc/fstab — NEXUS OS 0.2.0 (ARM64 QEMU virt)
+# Root filesystem (/) is mounted read-write ext4 (NEXUS_ROOT) from /dev/vda.
+# Persistent NEXUS logs live under /var/lib/nexus/log/ on /.
+# /var/log intentionally remains Buildroot's symlink to ../tmp (tmpfs)
+# for ephemeral syslogd/klogd scratch output.
+# <file system>  <mount pt>  <type>  <options>                        <dump>  <pass>
+proc             /proc       proc    defaults                         0       0
+devpts           /dev/pts    devpts  defaults,gid=5,mode=620,ptmxmode=0666 0  0
+tmpfs            /dev/shm    tmpfs   mode=1777                        0       0
+tmpfs            /tmp        tmpfs   mode=1777                        0       0
+tmpfs            /run        tmpfs   mode=0755,nosuid,nodev           0       0
+sysfs            /sys        sysfs   defaults                         0       0

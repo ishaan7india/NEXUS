@@ -1,0 +1,4 @@
+name=heartbeat
+description=Lightweight runtime heartbeat daemon
+exec=/usr/bin/nexus-heartbeatd
+enabled_default=true

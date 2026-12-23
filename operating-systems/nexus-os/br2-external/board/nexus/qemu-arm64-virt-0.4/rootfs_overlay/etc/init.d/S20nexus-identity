@@ -1,0 +1,217 @@
+#!/bin/sh
+# S20nexus-identity — Persistent boot counter, session metadata, and bounded
+# boot logging on writable ext4 (/var/lib/nexus/log/).
+#
+# Never aborts boot if persistent storage or logging is unavailable.
+
+CONF_FILE="${NEXUS_LOGGING_CONF:-/etc/nexus/logging.conf}"
+if [ -r "${CONF_FILE}" ]; then
+    # shellcheck disable=SC1090
+    . "${CONF_FILE}"
+fi
+
+STATE_DIR="${NEXUS_STATE_DIR:-/var/lib/nexus}"
+LOG_DIR="${NEXUS_LOG_DIR:-${STATE_DIR}/log}"
+COUNT_FILE="${NEXUS_BOOT_COUNT_FILE:-${STATE_DIR}/boot-count}"
+CURRENT_BOOT_FILE="${NEXUS_CURRENT_BOOT_FILE:-${STATE_DIR}/current-boot}"
+BOOT_LOG="${NEXUS_BOOT_LOG:-${LOG_DIR}/boot.log}"
+BOOT_LOG_MAX_BYTES="${NEXUS_BOOT_LOG_MAX_BYTES:-65536}"
+BOOT_LOG_BACKUPS="${NEXUS_BOOT_LOG_BACKUPS:-5}"
+HISTORY_LOG="${NEXUS_BOOT_HISTORY_LOG:-${LOG_DIR}/boot-history.log}"
+HISTORY_MAX_BYTES="${NEXUS_BOOT_HISTORY_MAX_BYTES:-32768}"
+HISTORY_BACKUPS="${NEXUS_BOOT_HISTORY_BACKUPS:-3}"
+CURRENT_BOOT_LOG="${NEXUS_CURRENT_BOOT_LOG:-${LOG_DIR}/current-boot.log}"
+CURRENT_BOOT_LOG_MAX_BYTES="${NEXUS_CURRENT_BOOT_LOG_MAX_BYTES:-16384}"
+CONFIG_DIR="${NEXUS_CONFIG_DIR:-${STATE_DIR}/config}"
+CONFIG_FILE="${NEXUS_CONFIG_FILE:-${CONFIG_DIR}/system.conf}"
+DEFAULT_CONFIG_FILE="${NEXUS_CONFIG_DEFAULT:-/etc/nexus/system.conf.default}"
+SHUTDOWN_LOCK="${NEXUS_SHUTDOWN_LOCK:-/run/nexus-shutdown.lock}"
+ROTATE_BIN="${NEXUS_ROTATE_BIN:-/usr/bin/nexus-log-rotate}"
+
+utc_now() {
+    date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo "unknown"
+}
+
+gen_boot_id() {
+    local_count="$1"
+    if [ -r /proc/sys/kernel/random/boot_id ]; then
+        rid="$(tr -d '[:space:]' < /proc/sys/kernel/random/boot_id 2>/dev/null || true)"
+        if [ -n "${rid}" ]; then
+            echo "${rid}"
+            return 0
+        fi
+    fi
+    epoch="$(date -u '+%s' 2>/dev/null || echo 0)"
+    echo "boot-${local_count}-${epoch}"
+}
+
+safe_atomic_write() {
+    target="$1"
+    content="$2"
+    mode="$3"
+    tmp="${target}.tmp.$$"
+    if printf '%s\n' "${content}" > "${tmp}" 2>/dev/null; then
+        chmod "${mode}" "${tmp}" 2>/dev/null || true
+        mv -f "${tmp}" "${target}" 2>/dev/null || { rm -f "${tmp}" 2>/dev/null || true; return 1; }
+        return 0
+    fi
+    rm -f "${tmp}" 2>/dev/null || true
+    return 1
+}
+
+safe_rotate() {
+    file="$1"
+    max_bytes="$2"
+    backups="$3"
+    if [ -x "${ROTATE_BIN}" ]; then
+        "${ROTATE_BIN}" "${file}" "${max_bytes}" "${backups}" 2>/dev/null || true
+    fi
+}
+
+cleanup_stale_tmp() {
+    for d in "${STATE_DIR}" "${LOG_DIR}"; do
+        for f in "${d}/boot-count.tmp."* "${d}/current-boot.tmp."* "${d}/boot.log.tmp."* "${d}/boot-history.log.tmp."* "${d}/current-boot.log.tmp."*; do
+            if [ -e "${f}" ]; then
+                rm -f "${f}" 2>/dev/null || true
+            fi
+        done
+    done
+}
+
+case "${1:-start}" in
+    start|"")
+        umask 027
+        if [ ! -d "${STATE_DIR}" ] || [ ! -d "${LOG_DIR}" ]; then
+            if ! mkdir -p "${STATE_DIR}" "${LOG_DIR}" 2>/dev/null; then
+                echo "NEXUS_OS_LOGGING_DEGRADED reason=mkdir_failed dir=${LOG_DIR}"
+                exit 0
+            fi
+        fi
+
+        if [ ! -w "${STATE_DIR}" ] || [ ! -w "${LOG_DIR}" ]; then
+            echo "NEXUS_OS_PERSISTENCE_READONLY dir=${STATE_DIR}"
+            exit 0
+        fi
+
+        chmod 0755 "${STATE_DIR}" 2>/dev/null || true
+        chmod 0750 "${LOG_DIR}" 2>/dev/null || true
+
+        # Clear stale shutdown lock from any prior runtime.
+        rm -f "${SHUTDOWN_LOCK}" 2>/dev/null || true
+
+        # Ensure persistent config directory and seed default config on first boot only.
+        if mkdir -p "${CONFIG_DIR}" 2>/dev/null; then
+            chmod 0755 "${CONFIG_DIR}" 2>/dev/null || true
+            if [ ! -e "${CONFIG_FILE}" ] && [ -r "${DEFAULT_CONFIG_FILE}" ]; then
+                TMP_CFG="${CONFIG_FILE}.tmp.$$"
+                if cp "${DEFAULT_CONFIG_FILE}" "${TMP_CFG}" 2>/dev/null; then
+                    chmod 0644 "${TMP_CFG}" 2>/dev/null || true
+                    mv -f "${TMP_CFG}" "${CONFIG_FILE}" 2>/dev/null || rm -f "${TMP_CFG}" 2>/dev/null || true
+                fi
+            fi
+        fi
+
+        cleanup_stale_tmp
+
+        # Monotonic boot counter (tolerates missing or corrupted previous file).
+        COUNT=0
+        if [ -f "${COUNT_FILE}" ]; then
+            PREV="$(tr -d '[:space:]' < "${COUNT_FILE}" 2>/dev/null || echo 0)"
+            case "${PREV}" in
+                ''|*[!0-9]*) COUNT=0 ;;
+                *) COUNT="${PREV}" ;;
+            esac
+        fi
+        COUNT=$((COUNT + 1))
+
+        TS="$(utc_now)"
+        KERNEL="$(uname -r 2>/dev/null || echo unknown)"
+        ARCH="$(uname -m 2>/dev/null || echo unknown)"
+        BOOT_ID="$(gen_boot_id "${COUNT}")"
+
+        if ! safe_atomic_write "${COUNT_FILE}" "${COUNT}" 0644; then
+            echo "NEXUS_OS_LOGGING_DEGRADED reason=boot_count_write_failed"
+            exit 0
+        fi
+
+        CURRENT_META="boot_count=${COUNT}
+boot_id=${BOOT_ID}
+started_at=${TS}
+kernel=${KERNEL}
+arch=${ARCH}
+state=starting"
+        safe_atomic_write "${CURRENT_BOOT_FILE}" "${CURRENT_META}" 0644 || true
+
+        # Rotate historical persistent logs before appending the new boot session.
+        safe_rotate "${BOOT_LOG}" "${BOOT_LOG_MAX_BYTES}" "${BOOT_LOG_BACKUPS}"
+        safe_rotate "${HISTORY_LOG}" "${HISTORY_MAX_BYTES}" "${HISTORY_BACKUPS}"
+
+        LINE_BOOT="${TS} [START] boot_count=${COUNT} boot_id=${BOOT_ID} kernel=${KERNEL} arch=${ARCH}"
+        LINE_HIST="${TS} START boot_count=${COUNT} boot_id=${BOOT_ID} kernel=${KERNEL} arch=${ARCH}"
+
+        # Reset current-boot.log atomically so it contains ONLY the active session.
+        if safe_atomic_write "${CURRENT_BOOT_LOG}" "${LINE_BOOT}" 0640; then
+            safe_rotate "${CURRENT_BOOT_LOG}" "${CURRENT_BOOT_LOG_MAX_BYTES}" 0
+        fi
+
+        if printf '%s\n' "${LINE_BOOT}" >> "${BOOT_LOG}" 2>/dev/null; then
+            chmod 0640 "${BOOT_LOG}" 2>/dev/null || true
+        else
+            echo "NEXUS_OS_LOGGING_DEGRADED reason=boot_log_write_failed"
+        fi
+
+        if printf '%s\n' "${LINE_HIST}" >> "${HISTORY_LOG}" 2>/dev/null; then
+            chmod 0640 "${HISTORY_LOG}" 2>/dev/null || true
+        else
+            echo "NEXUS_OS_LOGGING_DEGRADED reason=history_log_write_failed"
+        fi
+
+        sync 2>/dev/null || true
+        echo "NEXUS_OS_PERSISTENCE_OK boot_count=${COUNT} boot_id=${BOOT_ID}"
+        ;;
+    stop)
+        # Guard against duplicate STOP records when shutdown is invoked repeatedly.
+        LOCK_DIR="$(dirname "${SHUTDOWN_LOCK}")"
+        if [ -d "${LOCK_DIR}" ] && [ -w "${LOCK_DIR}" ]; then
+            if ! mkdir "${SHUTDOWN_LOCK}" 2>/dev/null; then
+                sync 2>/dev/null || true
+                exit 0
+            fi
+        fi
+
+        if [ -w "${STATE_DIR}" ] && [ -r "${CURRENT_BOOT_FILE}" ]; then
+            COUNT="$(sed -n 's/^boot_count=//p' "${CURRENT_BOOT_FILE}" 2>/dev/null | head -n 1)"
+            BOOT_ID="$(sed -n 's/^boot_id=//p' "${CURRENT_BOOT_FILE}" 2>/dev/null | head -n 1)"
+            STARTED_AT="$(sed -n 's/^started_at=//p' "${CURRENT_BOOT_FILE}" 2>/dev/null | head -n 1)"
+            KERNEL="$(uname -r 2>/dev/null || echo unknown)"
+            ARCH="$(uname -m 2>/dev/null || echo unknown)"
+            STOP_META="boot_count=${COUNT:-unknown}
+boot_id=${BOOT_ID:-unknown}
+started_at=${STARTED_AT:-unknown}
+kernel=${KERNEL}
+arch=${ARCH}
+state=stopping"
+            safe_atomic_write "${CURRENT_BOOT_FILE}" "${STOP_META}" 0644 || true
+        fi
+
+        if [ -w "${LOG_DIR}" ]; then
+            TS="$(utc_now)"
+            COUNT="unknown"
+            BOOT_ID="unknown"
+            if [ -r "${CURRENT_BOOT_FILE}" ]; then
+                COUNT="$(sed -n 's/^boot_count=//p' "${CURRENT_BOOT_FILE}" 2>/dev/null | head -n 1)"
+                BOOT_ID="$(sed -n 's/^boot_id=//p' "${CURRENT_BOOT_FILE}" 2>/dev/null | head -n 1)"
+                [ -z "${COUNT}" ] && COUNT="unknown"
+                [ -z "${BOOT_ID}" ] && BOOT_ID="unknown"
+            fi
+            STOP_LINE="${TS} [STOP] boot_count=${COUNT} boot_id=${BOOT_ID}"
+            printf '%s\n' "${STOP_LINE}" >> "${BOOT_LOG}" 2>/dev/null || true
+            printf '%s\n' "${STOP_LINE}" >> "${CURRENT_BOOT_LOG}" 2>/dev/null || true
+            printf '%s STOP boot_count=%s boot_id=%s\n' "${TS}" "${COUNT}" "${BOOT_ID}" >> "${HISTORY_LOG}" 2>/dev/null || true
+            safe_rotate "${BOOT_LOG}" "${BOOT_LOG_MAX_BYTES}" "${BOOT_LOG_BACKUPS}"
+            safe_rotate "${HISTORY_LOG}" "${HISTORY_MAX_BYTES}" "${HISTORY_BACKUPS}"
+        fi
+        sync 2>/dev/null || true
+        ;;
+esac
+exit 0

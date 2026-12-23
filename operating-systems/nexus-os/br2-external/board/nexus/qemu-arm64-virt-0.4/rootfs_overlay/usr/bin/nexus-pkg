@@ -1,0 +1,307 @@
+#!/bin/sh
+# nexus-pkg — Minimal checksum-verified .nxp package manager for NEXUS OS 0.3.0 (Atlas).
+# Package format (.nxp): gzip-compressed tar containing:
+#   nexus-pkg.manifest   (key=value metadata: name, version, arch, description, entry, requires)
+#   sha256sums           (SHA-256 checksums for every file under files/)
+#   files/<dest-path>    (payload files installed relative to /)
+#
+# Strict POSIX/BusyBox compatible; never uses eval or sources untrusted manifests.
+
+set -eu
+
+PKG_ROOT="/var/lib/nexus/pkg"
+INSTALLED_DIR="${PKG_ROOT}/installed"
+STAGE_DIR="${PKG_ROOT}/tmp"
+INSTALL_PREFIX="${NEXUS_PKG_ROOT:-}"
+
+usage() {
+  cat <<'EOF'
+Usage: nexus-pkg <command> [args]
+
+Commands:
+  list                     List installed .nxp packages
+  info <name>              Show metadata and tracked files for an installed package
+  inspect <file.nxp>       Inspect package manifest without installing
+  verify <file.nxp>        Verify manifest, path safety, and SHA-256 of all payload files
+  install <file.nxp>       Verify and install a .nxp package
+  remove <name>            Remove an installed package (tracked files only)
+EOF
+}
+
+is_safe_name() {
+  printf '%s' "$1" | grep -Eq '^[a-z0-9][a-z0-9._-]{0,63}$'
+}
+
+is_safe_relpath() {
+  p="$1"
+  [ -n "$p" ] || return 1
+  case "$p" in
+    /*|../*|*/../*|*/..|..) return 1 ;;
+    *\\*) return 1 ;;
+  esac
+  return 0
+}
+
+manifest_get() {
+  mf="$1"
+  key="$2"
+  awk -F= -v k="$key" '$1 == k { sub(/^[^=]*=/, ""); print; exit }' "$mf"
+}
+
+check_root_for_write() {
+  if [ -z "$INSTALL_PREFIX" ] && [ "$(id -u)" -ne 0 ]; then
+    echo "error: nexus-pkg requires root privileges for install/remove" >&2
+    exit 1
+  fi
+}
+
+cleanup_stage() {
+  if [ -n "${WORK:-}" ] && [ -d "$WORK" ]; then
+    rm -rf "$WORK"
+  fi
+}
+
+extract_and_validate() {
+  nxp="$1"
+  if [ ! -f "$nxp" ]; then
+    echo "error: package file not found: $nxp" >&2
+    exit 1
+  fi
+
+  mkdir -p "${INSTALL_PREFIX}${STAGE_DIR}"
+  WORK="$(mktemp -d "${INSTALL_PREFIX}${STAGE_DIR}/nxp.XXXXXX")"
+  trap cleanup_stage EXIT INT TERM
+
+  # Reject unsafe archive member paths before extracting.
+  members="$(tar -tzf "$nxp")"
+  if [ -z "$members" ]; then
+    echo "error: empty or invalid .nxp archive" >&2
+    exit 1
+  fi
+  printf '%s\n' "$members" | while IFS= read -r m; do
+    case "$m" in
+      /*|../*|*/../*|*/..|..)
+        echo "error: unsafe path in archive: $m" >&2
+        exit 1
+        ;;
+    esac
+  done
+
+  tar -xzf "$nxp" -C "$WORK"
+
+  MF="${WORK}/nexus-pkg.manifest"
+  SUMS="${WORK}/sha256sums"
+  if [ ! -f "$MF" ] || [ ! -f "$SUMS" ]; then
+    echo "error: .nxp missing required nexus-pkg.manifest or sha256sums" >&2
+    exit 1
+  fi
+
+  PKG_NAME="$(manifest_get "$MF" "name")"
+  PKG_VER="$(manifest_get "$MF" "version")"
+  PKG_ARCH="$(manifest_get "$MF" "arch")"
+  PKG_DESC="$(manifest_get "$MF" "description")"
+  PKG_ENTRY="$(manifest_get "$MF" "entry")"
+  PKG_REQ="$(manifest_get "$MF" "requires")"
+
+  if ! is_safe_name "$PKG_NAME"; then
+    echo "error: invalid package name '$PKG_NAME'" >&2
+    exit 1
+  fi
+  if [ -z "$PKG_VER" ] || [ -z "$PKG_ARCH" ]; then
+    echo "error: manifest missing version or arch" >&2
+    exit 1
+  fi
+
+  # Verify SHA-256 of every listed payload file.
+  (
+    cd "$WORK"
+    while IFS= read -r line; do
+      [ -z "$line" ] && continue
+      rel="$(printf '%s' "$line" | awk '{print $2}')"
+      rel="${rel#./}"
+      if ! is_safe_relpath "$rel"; then
+        echo "error: unsafe path in sha256sums: $rel" >&2
+        exit 1
+      fi
+      case "$rel" in
+        files/*) ;;
+        *)
+          echo "error: checksum entry outside files/: $rel" >&2
+          exit 1
+          ;;
+      esac
+      if [ ! -f "$rel" ]; then
+        echo "error: payload file missing: $rel" >&2
+        exit 1
+      fi
+    done < "$SUMS"
+    sha256sum -c "$SUMS" >/dev/null
+  )
+}
+
+cmd="${1:-}"
+shift || true
+
+case "$cmd" in
+  list)
+    mkdir -p "${INSTALL_PREFIX}${INSTALLED_DIR}" 2>/dev/null || true
+    found=0
+    if [ -d "${INSTALL_PREFIX}${INSTALLED_DIR}" ]; then
+      for d in "${INSTALL_PREFIX}${INSTALLED_DIR}"/*; do
+        [ -d "$d" ] || continue
+        mf="${d}/nexus-pkg.manifest"
+        [ -f "$mf" ] || continue
+        found=1
+        n="$(manifest_get "$mf" "name")"
+        v="$(manifest_get "$mf" "version")"
+        a="$(manifest_get "$mf" "arch")"
+        desc="$(manifest_get "$mf" "description")"
+        printf '%-20s %-10s %-10s %s\n' "$n" "$v" "$a" "$desc"
+      done
+    fi
+    if [ "$found" -eq 0 ]; then
+      echo "No .nxp packages installed."
+    fi
+    ;;
+  info)
+    name="${1:-}"
+    if ! is_safe_name "$name"; then
+      echo "error: invalid package name" >&2
+      exit 1
+    fi
+    reg="${INSTALL_PREFIX}${INSTALLED_DIR}/${name}"
+    if [ ! -d "$reg" ] || [ ! -f "${reg}/nexus-pkg.manifest" ]; then
+      echo "error: package '$name' is not installed" >&2
+      exit 1
+    fi
+    cat "${reg}/nexus-pkg.manifest"
+    echo "--- files ---"
+    [ -f "${reg}/files.list" ] && cat "${reg}/files.list"
+    ;;
+  inspect)
+    nxp="${1:-}"
+    extract_and_validate "$nxp"
+    cat "$MF"
+    echo "status=valid"
+    ;;
+  verify)
+    nxp="${1:-}"
+    extract_and_validate "$nxp"
+    echo "VERIFY_OK name=${PKG_NAME} version=${PKG_VER} arch=${PKG_ARCH}"
+    ;;
+  install)
+    check_root_for_write
+    nxp="${1:-}"
+    extract_and_validate "$nxp"
+
+    # Architecture check (allow 'any' or matching host arch).
+    HOST_ARCH="$(uname -m)"
+    if [ "$PKG_ARCH" != "any" ] && [ "$PKG_ARCH" != "$HOST_ARCH" ]; then
+      if [ -z "${NEXUS_PKG_IGNORE_ARCH:-}" ]; then
+        echo "error: package arch '$PKG_ARCH' does not match host '$HOST_ARCH'" >&2
+        exit 1
+      fi
+    fi
+
+    # Check declared dependencies (comma-separated).
+    if [ -n "$PKG_REQ" ]; then
+      OLD_IFS="$IFS"
+      IFS=','
+      for dep in $PKG_REQ; do
+        dep="$(printf '%s' "$dep" | xargs)"
+        [ -z "$dep" ] && continue
+        if [ ! -d "${INSTALL_PREFIX}${INSTALLED_DIR}/${dep}" ]; then
+          IFS="$OLD_IFS"
+          echo "error: missing dependency '$dep'" >&2
+          exit 1
+        fi
+      done
+      IFS="$OLD_IFS"
+    fi
+
+    REG="${INSTALL_PREFIX}${INSTALLED_DIR}/${PKG_NAME}"
+    if [ -d "$REG" ]; then
+      echo "error: package '$PKG_NAME' is already installed (remove first to upgrade)" >&2
+      exit 1
+    fi
+
+    # Build tracked file list & refuse to overwrite untracked existing files.
+    LIST_TMP="${WORK}/files.list"
+    : > "$LIST_TMP"
+    while IFS= read -r line; do
+      [ -z "$line" ] && continue
+      rel="$(printf '%s' "$line" | awk '{print $2}')"
+      rel="${rel#./}"
+      dest_rel="${rel#files/}"
+      if ! is_safe_relpath "$dest_rel"; then
+        echo "error: invalid destination path '$dest_rel'" >&2
+        exit 1
+      fi
+      dest="${INSTALL_PREFIX}/${dest_rel}"
+      if [ -e "$dest" ]; then
+        echo "error: refusing to overwrite existing file '/${dest_rel}'" >&2
+        exit 1
+      fi
+      printf '/%s\n' "$dest_rel" >> "$LIST_TMP"
+    done < "$SUMS"
+
+    # Copy verified payload files preserving executable bit.
+    while IFS= read -r line; do
+      [ -z "$line" ] && continue
+      rel="$(printf '%s' "$line" | awk '{print $2}')"
+      rel="${rel#./}"
+      dest_rel="${rel#files/}"
+      src="${WORK}/${rel}"
+      dest="${INSTALL_PREFIX}/${dest_rel}"
+      mkdir -p "$(dirname "$dest")"
+      cp -p "$src" "$dest"
+    done < "$SUMS"
+
+    mkdir -p "$REG"
+    cp "$MF" "${REG}/nexus-pkg.manifest"
+    cp "$SUMS" "${REG}/sha256sums"
+    cp "$LIST_TMP" "${REG}/files.list"
+    chmod 0755 "${INSTALL_PREFIX}${PKG_ROOT}" "${INSTALL_PREFIX}${INSTALLED_DIR}" "$REG" 2>/dev/null || true
+    chmod 0644 "${REG}/nexus-pkg.manifest" "${REG}/sha256sums" "${REG}/files.list" 2>/dev/null || true
+    echo "INSTALLED name=${PKG_NAME} version=${PKG_VER}"
+    ;;
+  remove)
+    check_root_for_write
+    name="${1:-}"
+    if ! is_safe_name "$name"; then
+      echo "error: invalid package name" >&2
+      exit 1
+    fi
+    REG="${INSTALL_PREFIX}${INSTALLED_DIR}/${name}"
+    if [ ! -d "$REG" ]; then
+      echo "error: package '$name' is not installed" >&2
+      exit 1
+    fi
+    if [ -f "${REG}/files.list" ]; then
+      while IFS= read -r fpath; do
+        [ -z "$fpath" ] && continue
+        case "$fpath" in
+          /*) ;;
+          *) continue ;;
+        esac
+        case "$fpath" in
+          *..*|/) continue ;;
+        esac
+        target="${INSTALL_PREFIX}${fpath}"
+        [ -f "$target" ] && rm -f "$target"
+      done < "${REG}/files.list"
+    fi
+    rm -rf "$REG"
+    echo "REMOVED name=${name}"
+    ;;
+  -h|--help|"")
+    usage
+    [ -z "$cmd" ] && exit 2
+    exit 0
+    ;;
+  *)
+    echo "error: unknown command '$cmd'" >&2
+    usage >&2
+    exit 2
+    ;;
+esac

@@ -1,0 +1,5 @@
+# Buildroot mkusers table for NEXUS OS 0.2.0
+# Format: username uid group gid password home shell groups comment
+# Security: password is '!' (login disabled until provisioned via `passwd nexus`),
+# no supplementary admin groups, non-root UID/GID 1000.
+nexus 1000 nexus 1000 ! /home/nexus /bin/sh - NEXUS standard user

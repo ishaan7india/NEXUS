@@ -1,0 +1,8 @@
+# /etc/nexus/system.conf.default — Default non-secret NEXUS OS 0.4.0 configuration
+device.name=nexus
+device.locale=en_US.UTF-8
+device.timezone=UTC
+logging.level=info
+logging.retention_days=7
+health.interval_seconds=60
+system.description=NEXUS OS 0.4.0 Beacon

@@ -1,0 +1,82 @@
+#!/bin/sh
+# nexus-info — Display NEXUS OS identity, kernel, memory, and persistent logging status.
+
+CONF_FILE="${NEXUS_LOGGING_CONF:-/etc/nexus/logging.conf}"
+if [ -r "${CONF_FILE}" ]; then
+    # shellcheck disable=SC1090
+    . "${CONF_FILE}"
+fi
+
+STATE_DIR="${NEXUS_STATE_DIR:-/var/lib/nexus}"
+LOG_DIR="${NEXUS_LOG_DIR:-${STATE_DIR}/log}"
+COUNT_FILE="${NEXUS_BOOT_COUNT_FILE:-${STATE_DIR}/boot-count}"
+CURRENT_BOOT_FILE="${NEXUS_CURRENT_BOOT_FILE:-${STATE_DIR}/current-boot}"
+HISTORY_LOG="${NEXUS_BOOT_HISTORY_LOG:-${LOG_DIR}/boot-history.log}"
+CONFIG_BIN="${NEXUS_CONFIG_BIN:-/usr/bin/nexus-config}"
+HEALTH_BIN="${NEXUS_HEALTH_BIN:-/usr/bin/nexus-health}"
+ROTATE_BIN="${NEXUS_ROTATE_BIN:-/usr/bin/nexus-log-rotate}"
+
+echo "=== NEXUS OS SYSTEM INFO ==="
+if [ -r /etc/os-release ]; then
+    # shellcheck disable=SC1091
+    . /etc/os-release
+    echo "OS:         ${PRETTY_NAME:-NEXUS OS}"
+    echo "ID:         ${ID:-nexus}"
+    echo "Version:    ${VERSION:-0.3.0}"
+    echo "Milestone:  ${NEXUS_MILESTONE:-M5.3}"
+fi
+echo "Hostname:   $(hostname 2>/dev/null || echo unknown)"
+echo "Kernel:     $(uname -r)"
+echo "Arch:       $(uname -m)"
+echo "Uptime:     $(cut -d' ' -f1 /proc/uptime 2>/dev/null || echo unknown)s"
+
+if [ -r "${COUNT_FILE}" ]; then
+    echo "Boot Count: $(cat "${COUNT_FILE}")"
+else
+    echo "Boot Count: (not recorded)"
+fi
+if [ -r "${CURRENT_BOOT_FILE}" ]; then
+    BID="$(sed -n 's/^boot_id=//p' "${CURRENT_BOOT_FILE}" 2>/dev/null | head -n 1)"
+    BSTATE="$(sed -n 's/^state=//p' "${CURRENT_BOOT_FILE}" 2>/dev/null | head -n 1)"
+    echo "Boot ID:    ${BID:-unknown}"
+    echo "Boot State: ${BSTATE:-unknown}"
+fi
+
+echo "--- Persistent Logging ---"
+echo "Log Dir:    ${LOG_DIR}"
+if [ -d "${LOG_DIR}" ]; then
+    if [ -r "${LOG_DIR}" ]; then
+        du -sh "${LOG_DIR}" 2>/dev/null || true
+        if [ -r "${HISTORY_LOG}" ]; then
+            echo "Recent Boot History:"
+            tail -n 5 "${HISTORY_LOG}" 2>/dev/null || true
+        fi
+    else
+        echo "(log directory restricted; run as root for log details)"
+    fi
+else
+    echo "(log directory not present)"
+fi
+
+echo "--- Configuration Summary ---"
+if [ -x "${CONFIG_BIN}" ]; then
+    "${CONFIG_BIN}" list 2>/dev/null || echo "(no readable configuration)"
+else
+    echo "(nexus-config unavailable)"
+fi
+
+echo "--- Core Services ---"
+for svc in "${CONFIG_BIN}:nexus-config" "${HEALTH_BIN}:nexus-health" "${ROTATE_BIN}:nexus-log-rotate"; do
+    bin="${svc%%:*}"
+    label="${svc#*:}"
+    if [ -x "${bin}" ]; then
+        echo "${label}: available"
+    else
+        echo "${label}: missing"
+    fi
+done
+
+echo "--- Root Filesystem ---"
+df -h / 2>/dev/null || true
+echo "--- Memory ---"
+grep -E '^(MemTotal|MemAvailable|MemFree):' /proc/meminfo 2>/dev/null || true
