@@ -1,7 +1,7 @@
 # Agent Handoff
 
 ## Current Milestone
-**Milestone 5.3 — NEXUS OS 0.2.0 Foundations** (`IN_PROGRESS` — Stage 3 automated build/export/4-boot/auth-rejection/regression checks PASS; **awaiting user interactive `root` login verification and approval before Stage 4**)
+**Milestone 5.3 — NEXUS OS 0.2.0 Foundations** (`IN_PROGRESS` — Stage 3 `TESTED` & closed out with interactive verification + clean `poweroff`; proceeding to Stage 4 Studio integration)
 
 Previous verified milestones: M3 tag `m3-verified` (`2fcbc9b`), M4 (`4391ed0`), M5.2 `BR2_EXTERNAL` checkpoint (`9110dc0`), M5.2 integration & boot verification (`887813b`).
 
@@ -23,7 +23,7 @@ Previous verified milestones: M3 tag `m3-verified` (`2fcbc9b`), M4 (`4391ed0`), 
   - Updated untracked Stage 0 wrapper `scripts/build-nexus-os.sh` minimally to target `0_2` / `0_2_dev` defconfigs and report root-auth readiness (dry-run verified).
   - Verified via 10 isolated test suites in WSL2 `/tmp/nexus-stage2-test.*` (`ALL_STAGE2_TESTS_PASS`; zero Buildroot builds or VM boots).
 
-- **Stage 3 (`IMPLEMENTED` / automated runtime-verified — interactive user password login pending)**:
+- **Stage 3 (`TESTED` — Complete)**:
   - **Standard Build** (`build-nexus-os.sh --profile standard --jlevel 4`, clean Linux `PATH`, no `make clean`): **`64s`**, downloaded `host-libxcrypt 4.5.2`, reused toolchain/glibc/OpenSSL/kernel, log `/home/nexus/nexus-build/logs/build-standard-20261223T140507Z.log`.
   - **Exported `N:\NEXUS\images\nexus-os\0.2.0\`**:
     - `Image`: `13,236,736 B`, SHA-256 `4e5177bfe740f9938d5ef7e5ffcd1a7ec1185eb57b750f436da229c75f1633ba`
@@ -31,9 +31,9 @@ Previous verified milestones: M3 tag `m3-verified` (`2fcbc9b`), M4 (`4391ed0`), 
     - `manifest.json`: schema v1, `build_profile: "standard"`, `root_auth: "sha-crypt-shadow"`, `non_root_user: "nexus"`, `ssh_enabled: false`.
   - **Rootfs audit (`debugfs`)**: `/etc/shadow` `root` = valid `$6$` SHA-512 hash (len 106, never printed), `nexus` = `!` locked; `passwd`/`group` `1000:1000`; all 7 scripts `0755`; `/var/lib/nexus` `0755`, `/var/lib/nexus/config` `0755`, `/var/lib/nexus/log` `0750`, `/home/nexus` `0750` (`1000:1000`); zero SSH binaries.
   - **Test VM `NEXUS-OS-FOUNDATIONS-01` (`vm-e8a9640c5a`)**: `arm64`/`virt`/`cortex-a57`/`2 vCPU`/`512 MB`/`tcg`, writable `N:\NEXUS\images\vm-e8a9640c5a.ext4`, host QEMU RSS `174 MB`.
-  - **4-boot runtime persistence**: `boot_count` `1 → 2 → 3 → 4` with 4 unique `boot_id`s (`7c01f6bc...`, `5be11b1e...`, `7dc881b3...`, `8292dca1...`); `debugfs` verified `boot.log` (`960 B`) & `boot-history.log` (`944 B`) retained all 4 boots, `current-boot.log` (`240 B`) held Boot #4 only, `system.conf` seeded on Boot #1.
-  - **Negative auth checks**: wrong `root` pw → `Login incorrect`; locked `nexus` → `login: bad salt`.
-  - **Known note**: QMP `system_powerdown` fell back to `quit` on ARM64 `virt` + BusyBox `init` (dirty journal recovered cleanly on next boot; use in-guest `poweroff` for clean `STOP` log & unmount).
+  - **5-boot runtime persistence & clean `poweroff` verification**: `boot_count` `1 → 2 → 3 → 4 → 5` with 5 unique `boot_id`s (`7c01f6bc...`, `5be11b1e...`, `7dc881b3...`, `8292dca1...`, `45e9798e...`); `debugfs` verified `boot-history.log` retained all 5 boots plus `2026-12-23T14:35:06Z STOP boot_count=5 boot_id=45e9798e-8b27-4dc7-9706-78eb0f88db3c`, `/var/lib/nexus/boot-count` = `5`, `/var/lib/nexus/current-boot` = `state=stopping`, `system.conf` persisted cleanly, and offline `e2fsck -fn` passed completely clean (`495/65536 files, 35072/262144 blocks`, zero journal recovery warnings).
+  - **Auth & service verification**: wrong `root` pw → `Login incorrect`; locked `nexus` → `login: bad salt`; interactive `root` login, `nexus-info`, `nexus-health` (`HEALTHY` as `root`, `UNKNOWN` on restricted logs as `nexus`), `nexus-config` validation/persistence/invalid-key rejection, and dedicated non-root `nexus` (`1000:1000`, config write denied) all verified.
+  - **Known note**: QMP `system_powerdown` fell back to `quit` on ARM64 `virt` + BusyBox `init` (Issue #20; `runtime.json` may record `shutdown_graceful: true` on fallback). Use in-guest `poweroff` for clean `STOP` log & unmount.
   - **Regressions**: `cargo test --workspace` **`47/47`**, `cargo build --bin nexus` **PASS**, Studio `npm.cmd run build` **PASS** (`8.21s`), Tauri `cargo check` **PASS** (`29.21s`).
 
 ## Preserved Verified Runtime State
@@ -42,5 +42,5 @@ Previous verified milestones: M3 tag `m3-verified` (`2fcbc9b`), M4 (`4391ed0`), 
 3. **Alpine Linux 3.25.1 (QEMU 11.2.0 / TCG)**: `NEXUS-LINUX-01` (`vm-09822b8065`, `vm-09822b8065.qcow2`, intact, **`STOPPED`**).
 4. **Android 15 / API 35 (Emulator 37.3.10 / WHPX)**: `NEXUS_Android_35` (intact, **`STOPPED`**).
 
-## Exact Next Task (Do Not Start Automatically)
-- Complete user interactive `root` login verification on `vm-e8a9640c5a` (`nexus-info`, `nexus-health`, `nexus-config`, `passwd nexus`, `su - nexus`, `poweroff`), then await explicit approval for **M5.3 Stage 4 — Studio IPC & UI integration**.
+## Exact Next Task
+- **M5.3 Stage 4 — Studio IPC & UI integration** (`IN_PROGRESS`).
