@@ -19,6 +19,14 @@ pub struct NexusOsManifest {
     pub version: String,
     pub codename: String,
     pub milestone: String,
+    #[serde(default)]
+    pub build_profile: Option<String>,
+    #[serde(default)]
+    pub root_auth: Option<String>,
+    #[serde(default)]
+    pub non_root_user: Option<String>,
+    #[serde(default)]
+    pub ssh_enabled: Option<bool>,
     pub architecture: String,
     pub machine_type: String,
     pub cpu_model: String,
@@ -29,12 +37,29 @@ pub struct NexusOsManifest {
     pub libc: String,
     pub rootfs_format: String,
     pub rootfs_label: String,
+    #[serde(default)]
+    pub persistent_log_dir: Option<String>,
+    #[serde(default)]
+    pub services: Option<Vec<String>>,
     pub recommended_ram_mb: u64,
     pub recommended_vcpus: u32,
     pub recommended_cmdline: String,
     pub boot_markers: Vec<String>,
     pub built_at_utc: String,
     pub artifacts: BTreeMap<String, NexusOsArtifact>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InvalidNexusOsRelease {
+    pub dir_name: String,
+    pub path: PathBuf,
+    pub error: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NexusOsDiscoveryReport {
+    pub images: Vec<DiscoveredNexusOsImage>,
+    pub invalid_releases: Vec<InvalidNexusOsRelease>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -202,26 +227,59 @@ pub fn load_and_inspect_manifest(
     })
 }
 
+/// Scans `<images_dir>/nexus-os/*/` and returns both valid releases and any invalid release directories.
+/// Loose files directly inside `<images_dir>/nexus-os/` are ignored and never treated as OS images.
+pub fn discover_nexus_os_images_detailed(
+    images_dir: &Path,
+    verify_checksums: bool,
+) -> NexusOsDiscoveryReport {
+    let root = images_dir.join("nexus-os");
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return NexusOsDiscoveryReport {
+            images: Vec::new(),
+            invalid_releases: Vec::new(),
+        };
+    };
+    let mut images = Vec::new();
+    let mut invalid_releases = Vec::new();
+    for entry in entries.flatten() {
+        let dir_path = entry.path();
+        if !dir_path.is_dir() {
+            continue;
+        }
+        let dir_name = entry.file_name().to_string_lossy().to_string();
+        let manifest_path = dir_path.join("manifest.json");
+        if !manifest_path.is_file() {
+            invalid_releases.push(InvalidNexusOsRelease {
+                dir_name,
+                path: dir_path,
+                error: "Missing manifest.json in release directory.".to_string(),
+            });
+            continue;
+        }
+        match load_and_inspect_manifest(&manifest_path, verify_checksums) {
+            Ok(img) => images.push(img),
+            Err(error) => invalid_releases.push(InvalidNexusOsRelease {
+                dir_name,
+                path: dir_path,
+                error,
+            }),
+        }
+    }
+    images.sort_by(|a, b| a.manifest.version.cmp(&b.manifest.version));
+    invalid_releases.sort_by(|a, b| a.dir_name.cmp(&b.dir_name));
+    NexusOsDiscoveryReport {
+        images,
+        invalid_releases,
+    }
+}
+
 /// Scans `<images_dir>/nexus-os/*/manifest.json` and returns valid discovered images sorted by version.
 pub fn discover_nexus_os_images(
     images_dir: &Path,
     verify_checksums: bool,
 ) -> Vec<DiscoveredNexusOsImage> {
-    let root = images_dir.join("nexus-os");
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return Vec::new();
-    };
-    let mut found = Vec::new();
-    for entry in entries.flatten() {
-        let manifest_path = entry.path().join("manifest.json");
-        if manifest_path.is_file() {
-            if let Ok(img) = load_and_inspect_manifest(&manifest_path, verify_checksums) {
-                found.push(img);
-            }
-        }
-    }
-    found.sort_by(|a, b| a.manifest.version.cmp(&b.manifest.version));
-    found
+    discover_nexus_os_images_detailed(images_dir, verify_checksums).images
 }
 
 /// Streaming pure-Rust FIPS 180-4 SHA-256 (avoids pulling external crates for checksum verification).
@@ -444,6 +502,10 @@ mod tests {
             version: "0.1.0".to_string(),
             codename: "genesis".to_string(),
             milestone: "M5.2".to_string(),
+            build_profile: None,
+            root_auth: None,
+            non_root_user: None,
+            ssh_enabled: None,
             architecture: "arm64".to_string(),
             machine_type: "virt".to_string(),
             cpu_model: "cortex-a57".to_string(),
@@ -454,6 +516,8 @@ mod tests {
             libc: "glibc".to_string(),
             rootfs_format: "ext4".to_string(),
             rootfs_label: "NEXUS_ROOT".to_string(),
+            persistent_log_dir: None,
+            services: None,
             recommended_ram_mb: 512,
             recommended_vcpus: 2,
             recommended_cmdline: "root=/dev/vda console=ttyAMA0".to_string(),
@@ -465,5 +529,85 @@ mod tests {
             ]),
         };
         assert!(validate_manifest(&m).is_err());
+    }
+
+    #[test]
+    fn detailed_discovery_reports_invalid_dirs_and_parses_m5_3_fields() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("nexus-os");
+        let valid_dir = root.join("0.2.0");
+        let missing_manifest_dir = root.join("no-manifest");
+        let bad_json_dir = root.join("bad-json");
+        let missing_artifact_dir = root.join("0.3.0");
+        std::fs::create_dir_all(&valid_dir).unwrap();
+        std::fs::create_dir_all(&missing_manifest_dir).unwrap();
+        std::fs::create_dir_all(&bad_json_dir).unwrap();
+        std::fs::create_dir_all(&missing_artifact_dir).unwrap();
+        // Loose arbitrary file must be ignored completely.
+        std::fs::write(root.join("random.bin"), b"not-an-os").unwrap();
+        std::fs::write(bad_json_dir.join("manifest.json"), "{invalid").unwrap();
+
+        let kernel = b"arm64-kernel-0.2";
+        let rootfs = b"ext4-rootfs-0.2";
+        std::fs::write(valid_dir.join("Image"), kernel).unwrap();
+        std::fs::write(valid_dir.join("rootfs.ext4"), rootfs).unwrap();
+        let manifest_02 = serde_json::json!({
+            "schema_version": 1,
+            "os_id": "nexus",
+            "os_name": "NEXUS OS",
+            "version": "0.2.0",
+            "codename": "foundations",
+            "milestone": "M5.3",
+            "build_profile": "standard",
+            "root_auth": "sha-crypt-shadow",
+            "non_root_user": "nexus",
+            "ssh_enabled": false,
+            "architecture": "arm64",
+            "machine_type": "virt",
+            "cpu_model": "cortex-a57",
+            "kernel_version": "6.18.7-nexus",
+            "buildroot_version": "2026.02.3",
+            "buildroot_branch": "2026.02.x",
+            "init_system": "busybox-init",
+            "libc": "glibc",
+            "rootfs_format": "ext4",
+            "rootfs_label": "NEXUS_ROOT",
+            "persistent_log_dir": "/var/lib/nexus/log",
+            "services": ["nexus-config", "nexus-health", "nexus-info", "nexus-log-rotate"],
+            "recommended_ram_mb": 512,
+            "recommended_vcpus": 2,
+            "recommended_cmdline": "root=/dev/vda rootwait rw console=ttyAMA0",
+            "boot_markers": ["NEXUS_OS_BOOT_COMPLETE", "nexus login:"],
+            "built_at_utc": "2026-12-23T14:06:10Z",
+            "artifacts": {
+                "kernel": { "file": "Image", "size_bytes": kernel.len(), "sha256": sha256_bytes(kernel) },
+                "rootfs": { "file": "rootfs.ext4", "size_bytes": rootfs.len(), "sha256": sha256_bytes(rootfs) }
+            }
+        });
+        std::fs::write(valid_dir.join("manifest.json"), manifest_02.to_string()).unwrap();
+
+        let mut manifest_03 = manifest_02.clone();
+        manifest_03["version"] = serde_json::json!("0.3.0");
+        std::fs::write(missing_artifact_dir.join("manifest.json"), manifest_03.to_string()).unwrap();
+
+        let report = discover_nexus_os_images_detailed(tmp.path(), true);
+        assert_eq!(report.images.len(), 2);
+        assert_eq!(report.images[0].manifest.version, "0.2.0");
+        assert!(report.images[0].verified);
+        assert_eq!(report.images[0].manifest.build_profile.as_deref(), Some("standard"));
+        assert_eq!(report.images[0].manifest.root_auth.as_deref(), Some("sha-crypt-shadow"));
+        assert_eq!(report.images[0].manifest.non_root_user.as_deref(), Some("nexus"));
+        assert_eq!(report.images[0].manifest.ssh_enabled, Some(false));
+        assert_eq!(report.images[0].manifest.persistent_log_dir.as_deref(), Some("/var/lib/nexus/log"));
+        assert_eq!(report.images[0].manifest.services.as_ref().map(|s| s.len()), Some(4));
+
+        assert_eq!(report.images[1].manifest.version, "0.3.0");
+        assert!(!report.images[1].files_present);
+        assert!(!report.images[1].verified);
+
+        assert_eq!(report.invalid_releases.len(), 2);
+        assert_eq!(report.invalid_releases[0].dir_name, "bad-json");
+        assert_eq!(report.invalid_releases[1].dir_name, "no-manifest");
+        assert!(report.invalid_releases[1].error.contains("Missing manifest.json"));
     }
 }

@@ -117,6 +117,73 @@ export interface OsEntry {
   notes: string;
 }
 
+export interface NexusOsArtifact {
+  file: string;
+  size_bytes: number;
+  sha256: string;
+}
+
+export interface NexusOsManifest {
+  schema_version: number;
+  os_id: string;
+  os_name: string;
+  version: string;
+  codename: string;
+  milestone: string;
+  build_profile?: string | null;
+  root_auth?: string | null;
+  non_root_user?: string | null;
+  ssh_enabled?: boolean | null;
+  architecture: string;
+  machine_type: string;
+  cpu_model: string;
+  kernel_version: string;
+  buildroot_version: string;
+  buildroot_branch: string;
+  init_system: string;
+  libc: string;
+  rootfs_format: string;
+  rootfs_label: string;
+  persistent_log_dir?: string | null;
+  services?: string[] | null;
+  recommended_ram_mb: number;
+  recommended_vcpus: number;
+  recommended_cmdline: string;
+  boot_markers: string[];
+  built_at_utc: string;
+  artifacts: Record<string, NexusOsArtifact>;
+}
+
+export interface DiscoveredNexusOsImage {
+  manifest_path: string;
+  image_dir: string;
+  kernel_path: string;
+  rootfs_path: string;
+  manifest: NexusOsManifest;
+  files_present: boolean;
+  checksums_checked: boolean;
+  verified: boolean;
+  verification_error: string | null;
+}
+
+export interface InvalidNexusOsRelease {
+  dir_name: string;
+  path: string;
+  error: string;
+}
+
+export interface NexusOsDiscoveryReport {
+  images: DiscoveredNexusOsImage[];
+  invalid_releases: InvalidNexusOsRelease[];
+}
+
+export interface CreateNexusOsVmPayload {
+  name: string;
+  version: string | null;
+  vcpus: number | null;
+  ram_mb: number | null;
+}
+
 export interface AlpineImageInfo {
   version: string;
   arch: string;
@@ -216,6 +283,7 @@ export interface VmRuntimeState {
   program: string;
   state: VmState;
   qmp_port: number | null;
+  serial_port?: number | null;
   serial_log_path: string | null;
   stderr_log_path: string | null;
   started_at: string | null;

@@ -1,10 +1,11 @@
 use crate::state::AppState;
 use nexus_api::{Architecture, DoctorReport, OsEntry, OsType, SystemReport};
 use nexus_core::{
-    AlpineImageInfo, CreateVmOptions, SettingsSnapshot, StorageSummary, VmInspectReport,
-    VmStatusView, VmStopResult,
+    AlpineImageInfo, CreateNexusOsVmOptions, CreateVmOptions, SettingsSnapshot, StorageSummary,
+    VmInspectReport, VmStatusView, VmStopResult,
 };
 use nexus_device::{ActivityEntry, CreateDeviceRequest, DeviceRecord, VmRecord};
+use nexus_os_manager::nexus_os::{DiscoveredNexusOsImage, NexusOsDiscoveryReport};
 use serde::Deserialize;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -28,6 +29,14 @@ pub struct CreateVmPayload {
     pub display_backend: Option<String>,
     pub enable_user_network: bool,
     pub enable_serial_console: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CreateNexusOsVmPayload {
+    pub name: String,
+    pub version: Option<String>,
+    pub vcpus: Option<u32>,
+    pub ram_mb: Option<u64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -78,6 +87,46 @@ pub async fn get_os_catalog(state: State<'_, AppState>) -> Result<Vec<OsEntry>, 
 #[tauri::command]
 pub async fn get_alpine_image_info(state: State<'_, AppState>) -> Result<AlpineImageInfo, String> {
     run_blocking(state.core.clone(), |c| Ok(c.alpine_image_info())).await
+}
+
+#[tauri::command]
+pub async fn list_nexus_os_images(
+    state: State<'_, AppState>,
+    verify_checksums: Option<bool>,
+) -> Result<NexusOsDiscoveryReport, String> {
+    let verify = verify_checksums.unwrap_or(false);
+    run_blocking(state.core.clone(), move |c| {
+        Ok(c.nexus_os_discovery_report(verify))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn verify_nexus_os_image(
+    state: State<'_, AppState>,
+    version: String,
+) -> Result<DiscoveredNexusOsImage, String> {
+    run_blocking(state.core.clone(), move |c| {
+        c.nexus_os_verify_image(&version).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn create_nexus_os_vm(
+    state: State<'_, AppState>,
+    payload: CreateNexusOsVmPayload,
+) -> Result<VmRecord, String> {
+    run_blocking(state.core.clone(), move |c| {
+        c.nexus_os_create_vm(&CreateNexusOsVmOptions {
+            name: payload.name,
+            version: payload.version,
+            vcpus: payload.vcpus,
+            ram_mb: payload.ram_mb,
+        })
+        .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -314,5 +363,77 @@ mod tests {
             .unwrap();
         let snap = state.with_core(|c| Ok(c.settings_snapshot())).unwrap();
         assert_eq!(snap.default_vm_ram_mb, 512);
+    }
+
+    #[test]
+    fn nexus_os_ipc_helpers_discover_verify_and_create_isolated_vm() {
+        let tmp = tempfile::tempdir().unwrap();
+        let core = NexusCore::open_at(tmp.path().to_path_buf()).unwrap();
+        let rel_dir = core.storage().images_dir().join("nexus-os").join("0.2.0");
+        std::fs::create_dir_all(&rel_dir).unwrap();
+        let kpath = rel_dir.join("Image");
+        let rpath = rel_dir.join("rootfs.ext4");
+        std::fs::write(&kpath, b"ipc-kernel").unwrap();
+        std::fs::write(&rpath, b"ipc-rootfs").unwrap();
+        let manifest = serde_json::json!({
+            "schema_version": 1,
+            "os_id": "nexus",
+            "os_name": "NEXUS OS",
+            "version": "0.2.0",
+            "codename": "foundations",
+            "milestone": "M5.3",
+            "build_profile": "standard",
+            "root_auth": "sha-crypt-shadow",
+            "non_root_user": "nexus",
+            "ssh_enabled": false,
+            "architecture": "arm64",
+            "machine_type": "virt",
+            "cpu_model": "cortex-a57",
+            "kernel_version": "6.18.7-nexus",
+            "buildroot_version": "2026.02.3",
+            "buildroot_branch": "2026.02.x",
+            "init_system": "busybox-init",
+            "libc": "glibc",
+            "rootfs_format": "ext4",
+            "rootfs_label": "NEXUS_ROOT",
+            "recommended_ram_mb": 512,
+            "recommended_vcpus": 2,
+            "recommended_cmdline": "root=/dev/vda rootwait rw console=ttyAMA0",
+            "boot_markers": ["NEXUS_OS_BOOT_COMPLETE", "nexus login:"],
+            "built_at_utc": "2026-12-23T14:06:10Z",
+            "artifacts": {
+                "kernel": { "file": "Image", "size_bytes": 10, "sha256": nexus_os_manager::nexus_os::sha256_file(&kpath).unwrap() },
+                "rootfs": { "file": "rootfs.ext4", "size_bytes": 10, "sha256": nexus_os_manager::nexus_os::sha256_file(&rpath).unwrap() }
+            }
+        });
+        std::fs::write(rel_dir.join("manifest.json"), manifest.to_string()).unwrap();
+
+        let state = AppState::new(core);
+        let report = state
+            .with_core(|c| Ok(c.nexus_os_discovery_report(false)))
+            .unwrap();
+        assert_eq!(report.images.len(), 1);
+        assert!(report.invalid_releases.is_empty());
+
+        let verified = state
+            .with_core(|c| c.nexus_os_verify_image("0.2.0").map_err(|e| e.to_string()))
+            .unwrap();
+        assert!(verified.verified && verified.checksums_checked);
+
+        let vm = state
+            .with_core(|c| {
+                c.nexus_os_create_vm(&CreateNexusOsVmOptions {
+                    name: "IPC NEXUS OS".to_string(),
+                    version: Some("0.2.0".to_string()),
+                    vcpus: Some(2),
+                    ram_mb: Some(512),
+                })
+                .map_err(|e| e.to_string())
+            })
+            .unwrap();
+        assert!(vm.disk_path.as_deref().unwrap().ends_with(&format!("{}.ext4", vm.id)));
+        assert!(state
+            .with_core(|c| c.nexus_os_verify_image("0.9.9").map_err(|e| e.to_string()))
+            .is_err());
     }
 }

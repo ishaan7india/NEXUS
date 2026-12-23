@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Eye, Play, Plus, RefreshCw, Square, Terminal, Trash2 } from 'lucide-react';
 import type { VmRecord } from '../lib/types';
+import { detectVmOsLabel } from '../lib/api';
 import { Button, ConfirmModal, Panel, StateBadge, TagBadge } from '../components/Ui';
 
 export function DevicesPage({
@@ -85,11 +86,7 @@ export function DevicesPage({
               vm.state.toLowerCase(),
             );
             const busy = busyId === vm.id;
-            const osLabel = vm.iso_path?.toLowerCase().includes('alpine')
-              ? 'Alpine Linux 3.25.1'
-              : vm.kernel_path
-                ? 'Custom Linux Kernel'
-                : 'Unprovisioned OS';
+            const osLabel = detectVmOsLabel(vm);
 
             return (
               <div

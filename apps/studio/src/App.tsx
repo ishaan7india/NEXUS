@@ -13,8 +13,10 @@ import type {
   ActivityEntry,
   AlpineImageInfo,
   AndroidOverview,
+  CreateNexusOsVmPayload,
   CreateVmPayload,
   DoctorReport,
+  NexusOsDiscoveryReport,
   OsEntry,
   SettingsSnapshot,
   StorageSummary,
@@ -56,6 +58,8 @@ export default function App() {
   const [vms, setVms] = useState<VmRecord[]>([]);
   const [osCatalog, setOsCatalog] = useState<OsEntry[]>([]);
   const [alpine, setAlpine] = useState<AlpineImageInfo | null>(null);
+  const [nexusOs, setNexusOs] = useState<NexusOsDiscoveryReport | null>(null);
+  const [initialNexusOsVersion, setInitialNexusOsVersion] = useState<string | null>(null);
   const [android, setAndroid] = useState<AndroidOverview | null>(null);
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const [storage, setStorage] = useState<StorageSummary | null>(null);
@@ -90,12 +94,13 @@ export default function App() {
     }
     setLoading(true);
     try {
-      const [sys, doc, vmList, osList, alp, andr, act, stor, cfg] = await Promise.all([
+      const [sys, doc, vmList, osList, alp, nxOs, andr, act, stor, cfg] = await Promise.all([
         nexusApi.getSystemInfo(),
         nexusApi.runDoctor(),
         nexusApi.listVms(),
         nexusApi.getOsCatalog(),
         nexusApi.getAlpineImageInfo(),
+        nexusApi.listNexusOsImages(false),
         nexusApi.getAndroidOverview(),
         nexusApi.getRecentActivity(25),
         nexusApi.getStorageSummary(),
@@ -106,6 +111,7 @@ export default function App() {
       setVms(vmList);
       setOsCatalog(osList);
       setAlpine(alp);
+      setNexusOs(nxOs);
       setAndroid(andr);
       setActivity(act);
       setStorage(stor);
@@ -235,6 +241,37 @@ export default function App() {
     await openDetails(created.id);
   };
 
+  const handleCreateNexusOsVm = async (payload: CreateNexusOsVmPayload) => {
+    const created = await nexusApi.createNexusOsVm(payload);
+    showNotice(
+      `Provisioned NEXUS OS VM ${created.name} (${created.id}) with dedicated writable ext4 disk.`,
+    );
+    setInitialNexusOsVersion(null);
+    await refreshAll();
+    await openDetails(created.id);
+  };
+
+  const handleVerifyNexusOs = async (version: string) => {
+    const verified = await nexusApi.verifyNexusOsImage(version);
+    setNexusOs((curr) =>
+      curr
+        ? {
+            ...curr,
+            images: curr.images.map((img) =>
+              img.manifest.version === version ? verified : img,
+            ),
+          }
+        : curr,
+    );
+    if (verified.verified) {
+      showNotice(`NEXUS OS ${version} passed full SHA-256 verification.`);
+    } else {
+      throw new Error(
+        `NEXUS OS ${version} failed SHA-256 verification: ${verified.verification_error ?? 'unknown error'}`,
+      );
+    }
+  };
+
   const handleClearLogs = async () => {
     if (!selectedVmId) return;
     await nexusApi.clearVmLogs(selectedVmId, true);
@@ -304,7 +341,7 @@ export default function App() {
           </div>
           <p className="mt-1 text-[11px] leading-relaxed text-zinc-400">
             {system?.virtualization.qemu_installed
-              ? 'QEMU 11.2.0 connected via nexus-core.'
+              ? `${system.virtualization.qemu_version ?? 'QEMU'} connected via nexus-core.`
               : isTauriRuntime()
                 ? 'Tauri IPC connected.'
                 : 'Browser preview (no IPC).'}
@@ -329,13 +366,17 @@ export default function App() {
                 vms={vms}
                 osCatalog={osCatalog}
                 alpine={alpine}
+                nexusOs={nexusOs}
                 android={android}
                 activity={activity}
                 loading={loading}
                 onRefresh={() => void refreshAll()}
                 onInspectVm={(id) => void openDetails(id)}
                 onOpenConsole={(id) => void openConsole(id)}
-                onNavigate={(p) => setPage(p)}
+                onNavigate={(p) => {
+                  if (p === 'create') setInitialNexusOsVersion(null);
+                  setPage(p);
+                }}
               />
             )}
 
@@ -366,13 +407,32 @@ export default function App() {
             {page === 'create' && (
               <CreateDevicePage
                 alpine={alpine}
+                nexusOs={nexusOs}
+                android={android}
                 system={system}
+                initialNexusOsVersion={initialNexusOsVersion}
                 onCreate={handleCreateVm}
-                onCancel={() => setPage('devices')}
+                onCreateNexusOs={handleCreateNexusOsVm}
+                onOpenAndroid={() => setPage('android')}
+                onCancel={() => {
+                  setInitialNexusOsVersion(null);
+                  setPage('devices');
+                }}
               />
             )}
 
-            {page === 'os' && <OsLibraryPage osCatalog={osCatalog} alpine={alpine} />}
+            {page === 'os' && (
+              <OsLibraryPage
+                osCatalog={osCatalog}
+                alpine={alpine}
+                nexusOs={nexusOs}
+                onVerifyNexusOs={handleVerifyNexusOs}
+                onCreateNexusOsVm={(version) => {
+                  setInitialNexusOsVersion(version);
+                  setPage('create');
+                }}
+              />
+            )}
 
             {page === 'details' && (
               <DeviceDetailsPage

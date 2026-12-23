@@ -7,9 +7,12 @@ import type {
   AndroidRuntimeState,
   AvdInfo,
   CreateAvdPayload,
+  CreateNexusOsVmPayload,
   CreateVmPayload,
   DeviceRecord,
+  DiscoveredNexusOsImage,
   DoctorReport,
+  NexusOsDiscoveryReport,
   OsEntry,
   SettingsSnapshot,
   StorageSummary,
@@ -38,6 +41,12 @@ export const nexusApi = {
   runDoctor: () => call<DoctorReport>('run_doctor'),
   getOsCatalog: () => call<OsEntry[]>('get_os_catalog'),
   getAlpineImageInfo: () => call<AlpineImageInfo>('get_alpine_image_info'),
+  listNexusOsImages: (verifyChecksums = false) =>
+    call<NexusOsDiscoveryReport>('list_nexus_os_images', { verifyChecksums }),
+  verifyNexusOsImage: (version: string) =>
+    call<DiscoveredNexusOsImage>('verify_nexus_os_image', { version }),
+  createNexusOsVm: (payload: CreateNexusOsVmPayload) =>
+    call<VmRecord>('create_nexus_os_vm', { payload }),
   getStorageSummary: () => call<StorageSummary>('get_storage_summary'),
   getSettingsSnapshot: () => call<SettingsSnapshot>('get_settings_snapshot'),
   getRecentActivity: (limit = 25) =>
@@ -102,6 +111,25 @@ export function formatUptime(seconds: number): string {
   if (h > 0) return `${h}h ${m}m ${s}s`;
   if (m > 0) return `${m}m ${s}s`;
   return `${s}s`;
+}
+
+export function detectVmOsLabel(vm: Pick<VmRecord, 'iso_path' | 'kernel_path'>): string {
+  if (vm.kernel_path) {
+    const normalized = vm.kernel_path.replace(/\\/g, '/');
+    const match = normalized.match(/\/images\/nexus-os\/([^/]+)\//i);
+    if (match?.[1]) {
+      return `NEXUS OS ${match[1]}`;
+    }
+  }
+  if (vm.iso_path?.toLowerCase().includes('alpine')) {
+    return 'Alpine Linux 3.25.1';
+  }
+  return vm.kernel_path ? 'Custom Linux Kernel' : 'Unprovisioned OS';
+}
+
+export function isNexusOsVm(vm: Pick<VmRecord, 'kernel_path'>): boolean {
+  if (!vm.kernel_path) return false;
+  return vm.kernel_path.replace(/\\/g, '/').toLowerCase().includes('/images/nexus-os/');
 }
 
 export function formatTime(iso: string | null | undefined): string {

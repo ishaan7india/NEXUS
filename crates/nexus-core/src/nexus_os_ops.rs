@@ -1,7 +1,10 @@
 use crate::{CoreError, CreateVmOptions, NexusCore};
 use nexus_api::Architecture;
 use nexus_device::VmRecord;
-use nexus_os_manager::nexus_os::{discover_nexus_os_images, DiscoveredNexusOsImage};
+use nexus_os_manager::nexus_os::{
+    discover_nexus_os_images, discover_nexus_os_images_detailed, load_and_inspect_manifest,
+    DiscoveredNexusOsImage, NexusOsDiscoveryReport,
+};
 use nexus_vm::VmError;
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
@@ -21,26 +24,69 @@ impl NexusCore {
         discover_nexus_os_images(self.storage.images_dir(), verify_checksums)
     }
 
+    pub fn nexus_os_discovery_report(&self, verify_checksums: bool) -> NexusOsDiscoveryReport {
+        discover_nexus_os_images_detailed(self.storage.images_dir(), verify_checksums)
+    }
+
+    /// Runs full SHA-256 verification against the manifest for a single installed NEXUS OS version.
+    pub fn nexus_os_verify_image(&self, version: &str) -> Result<DiscoveredNexusOsImage, CoreError> {
+        let trimmed = version.trim();
+        if trimmed.is_empty() {
+            return Err(CoreError::Config("NEXUS OS version must not be empty.".to_string()));
+        }
+        let report = self.nexus_os_discovery_report(false);
+        let candidate = report
+            .images
+            .into_iter()
+            .find(|i| i.manifest.version == trimmed)
+            .ok_or_else(|| {
+                CoreError::Config(format!(
+                    "NEXUS OS version '{trimmed}' not found under '{}'.",
+                    self.storage.images_dir().join("nexus-os").display()
+                ))
+            })?;
+        load_and_inspect_manifest(&candidate.manifest_path, true).map_err(CoreError::Config)
+    }
+
     /// Provisions a VM from a checksum-verified NEXUS OS manifest image.
-    /// Copies the golden `rootfs.ext4` to a dedicated per-VM writable disk under `images/`.
+    /// Verifies SHA-256 on the selected release only, then copies the golden `rootfs.ext4`
+    /// to a dedicated per-VM writable disk under `images/`.
     pub fn nexus_os_create_vm(&self, opts: &CreateNexusOsVmOptions) -> Result<VmRecord, CoreError> {
-        let images = self.nexus_os_images(true);
-        if images.is_empty() {
+        if opts.name.trim().is_empty() {
+            return Err(CoreError::Config("VM name must not be empty.".to_string()));
+        }
+        let report = self.nexus_os_discovery_report(false);
+        if report.images.is_empty() {
+            let invalid_note = if report.invalid_releases.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " ({} invalid release folder(s) ignored)",
+                    report.invalid_releases.len()
+                )
+            };
             return Err(CoreError::Config(format!(
-                "No NEXUS OS manifest images found under '{}'.",
+                "No valid NEXUS OS manifest images found under '{}'{invalid_note}.",
                 self.storage.images_dir().join("nexus-os").display()
             )));
         }
 
-        let selected = match opts.version.as_deref().filter(|s| !s.trim().is_empty()) {
-            Some(ver) => images
+        let candidate = match opts.version.as_deref().filter(|s| !s.trim().is_empty()) {
+            Some(ver) => report
+                .images
                 .into_iter()
                 .find(|i| i.manifest.version == ver.trim())
                 .ok_or_else(|| {
-                    CoreError::Config(format!("NEXUS OS version '{ver}' not found in images/nexus-os/"))
+                    CoreError::Config(format!(
+                        "NEXUS OS version '{}' not found in images/nexus-os/.",
+                        ver.trim()
+                    ))
                 })?,
-            None => images.into_iter().last().expect("checked non-empty"),
+            None => report.images.into_iter().last().expect("checked non-empty"),
         };
+
+        let selected = load_and_inspect_manifest(&candidate.manifest_path, true)
+            .map_err(CoreError::Config)?;
 
         if !selected.verified {
             return Err(CoreError::Config(format!(
@@ -83,7 +129,15 @@ impl NexusCore {
 
         // Copy golden rootfs.ext4 to a dedicated per-VM writable disk so the exported image stays immutable.
         let vm_disk = self.storage.images_dir().join(format!("{}.ext4", rec.id));
+        if vm_disk.exists() {
+            let _ = self.vms.delete(&rec.id);
+            return Err(CoreError::Config(format!(
+                "Refusing to overwrite existing VM disk '{}'.",
+                vm_disk.display()
+            )));
+        }
         if let Err(e) = std::fs::copy(&selected.rootfs_path, &vm_disk) {
+            let _ = std::fs::remove_file(&vm_disk);
             let _ = self.vms.delete(&rec.id);
             return Err(e.into());
         }
@@ -161,5 +215,106 @@ impl NexusCore {
             }
         }
         Ok(String::from_utf8_lossy(&out).into_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nexus_os_manager::nexus_os::sha256_file;
+    use std::path::Path;
+
+    fn write_test_release(images_dir: &Path, version: &str, kernel: &[u8], rootfs: &[u8]) -> std::path::PathBuf {
+        let rel_dir = images_dir.join("nexus-os").join(version);
+        std::fs::create_dir_all(&rel_dir).unwrap();
+        let kpath = rel_dir.join("Image");
+        let rpath = rel_dir.join("rootfs.ext4");
+        std::fs::write(&kpath, kernel).unwrap();
+        std::fs::write(&rpath, rootfs).unwrap();
+        let manifest = serde_json::json!({
+            "schema_version": 1,
+            "os_id": "nexus",
+            "os_name": "NEXUS OS",
+            "version": version,
+            "codename": "foundations",
+            "milestone": "M5.3",
+            "build_profile": "standard",
+            "root_auth": "sha-crypt-shadow",
+            "non_root_user": "nexus",
+            "ssh_enabled": false,
+            "architecture": "arm64",
+            "machine_type": "virt",
+            "cpu_model": "cortex-a57",
+            "kernel_version": "6.18.7-nexus",
+            "buildroot_version": "2026.02.3",
+            "buildroot_branch": "2026.02.x",
+            "init_system": "busybox-init",
+            "libc": "glibc",
+            "rootfs_format": "ext4",
+            "rootfs_label": "NEXUS_ROOT",
+            "persistent_log_dir": "/var/lib/nexus/log",
+            "services": ["nexus-config", "nexus-health", "nexus-info", "nexus-log-rotate"],
+            "recommended_ram_mb": 512,
+            "recommended_vcpus": 2,
+            "recommended_cmdline": "root=/dev/vda rootwait rw console=ttyAMA0",
+            "boot_markers": ["NEXUS_OS_BOOT_COMPLETE", "nexus login:"],
+            "built_at_utc": "2026-12-23T14:06:10Z",
+            "artifacts": {
+                "kernel": { "file": "Image", "size_bytes": kernel.len(), "sha256": sha256_file(&kpath).unwrap() },
+                "rootfs": { "file": "rootfs.ext4", "size_bytes": rootfs.len(), "sha256": sha256_file(&rpath).unwrap() }
+            }
+        });
+        std::fs::write(rel_dir.join("manifest.json"), manifest.to_string()).unwrap();
+        rpath
+    }
+
+    #[test]
+    fn nexus_os_create_vm_verifies_checksum_and_preserves_golden_rootfs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let core = NexusCore::open_at(tmp.path().to_path_buf()).unwrap();
+        let golden_rootfs = write_test_release(core.storage.images_dir(), "0.2.0", b"kernel-data", b"golden-ext4-data");
+        let golden_hash_before = sha256_file(&golden_rootfs).unwrap();
+
+        let bad_dir = core.storage.images_dir().join("nexus-os").join("broken");
+        std::fs::create_dir_all(&bad_dir).unwrap();
+
+        let report = core.nexus_os_discovery_report(false);
+        assert_eq!(report.images.len(), 1);
+        assert_eq!(report.invalid_releases.len(), 1);
+
+        let verified = core.nexus_os_verify_image("0.2.0").unwrap();
+        assert!(verified.verified);
+        assert!(verified.checksums_checked);
+        assert!(core.nexus_os_verify_image("9.9.9").is_err());
+
+        let vm = core
+            .nexus_os_create_vm(&CreateNexusOsVmOptions {
+                name: "Stage4 Test VM".to_string(),
+                version: Some("0.2.0".to_string()),
+                vcpus: None,
+                ram_mb: None,
+            })
+            .unwrap();
+
+        let vm_disk = std::path::PathBuf::from(vm.disk_path.as_deref().unwrap());
+        assert!(vm_disk.is_file());
+        assert_ne!(vm_disk, golden_rootfs);
+
+        // Mutating the VM disk copy must not alter the golden image.
+        std::fs::write(&vm_disk, b"mutated-vm-ext4-data").unwrap();
+        assert_eq!(sha256_file(&golden_rootfs).unwrap(), golden_hash_before);
+
+        // Tampering with golden image must cause verification & VM creation to fail.
+        std::fs::write(&golden_rootfs, b"tampered-ext4-da").unwrap();
+        let tampered = core.nexus_os_verify_image("0.2.0").unwrap();
+        assert!(!tampered.verified);
+        assert!(core
+            .nexus_os_create_vm(&CreateNexusOsVmOptions {
+                name: "Should Fail".to_string(),
+                version: Some("0.2.0".to_string()),
+                vcpus: None,
+                ram_mb: None,
+            })
+            .is_err());
     }
 }

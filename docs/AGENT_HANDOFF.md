@@ -1,9 +1,9 @@
 # Agent Handoff
 
 ## Current Milestone
-**Milestone 5.3 — NEXUS OS 0.2.0 Foundations** (`IN_PROGRESS` — Stage 3 `TESTED` & closed out with interactive verification + clean `poweroff`; proceeding to Stage 4 Studio integration)
+**Milestone 5.3 — NEXUS OS 0.2.0 Foundations** (`TESTED` — **COMPLETE!** All Stages 0–4 verified and committed)
 
-Previous verified milestones: M3 tag `m3-verified` (`2fcbc9b`), M4 (`4391ed0`), M5.2 `BR2_EXTERNAL` checkpoint (`9110dc0`), M5.2 integration & boot verification (`887813b`).
+Previous verified milestones: M3 tag `m3-verified` (`2fcbc9b`), M4 (`4391ed0`), M5.2 `BR2_EXTERNAL` checkpoint (`9110dc0`), M5.2 integration & boot verification (`887813b`), M5.3 S1 (`b8c3d33`), M5.3 S2 (`6c72ad9`), M5.3 S3 (`8d2143f`, `e6120ed`).
 
 ## M5.3 Progress
 - **Stage 0 (`TESTED` — untracked script preserved)**: `operating-systems/nexus-os/scripts/build-nexus-os.sh` (incremental default, automatic `host-libopenssl -j1` race guard, root refusal, manifest SHA-256 verification). Dry-run + `--verify-only` + root-refusal checks passed. Confirmed `rdinit=/init` warning is upstream Linux `6.18.7/init/main.c:164,1607`.
@@ -36,6 +36,13 @@ Previous verified milestones: M3 tag `m3-verified` (`2fcbc9b`), M4 (`4391ed0`), 
   - **Known note**: QMP `system_powerdown` fell back to `quit` on ARM64 `virt` + BusyBox `init` (Issue #20; `runtime.json` may record `shutdown_graceful: true` on fallback). Use in-guest `poweroff` for clean `STOP` log & unmount.
   - **Regressions**: `cargo test --workspace` **`47/47`**, `cargo build --bin nexus` **PASS**, Studio `npm.cmd run build` **PASS** (`8.21s`), Tauri `cargo check` **PASS** (`29.21s`).
 
+- **Stage 4 (`TESTED` — Complete)**:
+  - **Backend (`nexus-os-manager`, `nexus-core`)**: optional M5.3 manifest fields (`build_profile`, `root_auth`, `non_root_user`, `ssh_enabled`, `persistent_log_dir`, `services`), `InvalidNexusOsRelease` + `NexusOsDiscoveryReport` + `discover_nexus_os_images_detailed` (reports missing/corrupt `manifest.json`, ignores loose files), `nexus_os_verify_image`, and single-release SHA-256 verification + overwrite guard in `nexus_os_create_vm`.
+  - **Tauri IPC (`apps/studio/src-tauri`)**: added `list_nexus_os_images`, `verify_nexus_os_image`, and `create_nexus_os_vm` commands in `commands.rs` + registered in `main.rs`.
+  - **Studio UI (`apps/studio/src`)**: updated `types.ts`, `api.ts` (added `detectVmOsLabel`, `isNexusOsVm`), `OsLibraryPage.tsx` (NEXUS OS Releases panel with SHA-256 verify + Create VM + invalid dir banner, stale M3 badges removed), `CreateDevicePage.tsx` (NEXUS OS version selector + Alpine + honest Android tab link + immutable ext4 note), `DevicesPage.tsx`, `DeviceDetailsPage.tsx` (`serial_port` + disk isolation row), `DashboardPage.tsx`, and `App.tsx` (dynamic QEMU version).
+  - **Validation**: `cargo test --workspace` **`49/49`**, Tauri `cargo test` **`2/2`** (`51/51` total, `0` warnings), `cargo build --bin nexus` **PASS**, Studio `npm.cmd run build` **PASS** (`231.47 kB` / `68.39 kB` gzip), `nexus os list` + `nexus os nexus-os --verify` (`0.1.0` & `0.2.0` `verified=true`) + `nexus android doctor` (`PASS`), and real end-to-end `nexus vm create --from-nexus-os 0.2.0` (`vm-67114f2f2d`, unique `256 MB` copy matching golden hash, inspected, cleanly deleted).
+  - **Known note**: Pre-existing `cargo fmt --check` wrapping diffs remain untouched across M1–M4 files; debug pure-Rust SHA-256 over `256 MB` takes ~2–3 min (Issue #19).
+
 ## Preserved Verified Runtime State
 1. **NEXUS OS 0.2.0 (Foundations, QEMU 11.2.0 / TCG)**: `NEXUS-OS-FOUNDATIONS-01` (`vm-e8a9640c5a`, `vm-e8a9640c5a.ext4`, golden `images/nexus-os/0.2.0/` immutable, **`STOPPED`**).
 2. **NEXUS OS 0.1.0 (Genesis, QEMU 11.2.0 / TCG)**: `NEXUS-OS-GENESIS-01` (`vm-e8047fff60`, `vm-e8047fff60.ext4`, golden `images/nexus-os/0.1.0/` hash verified untouched, **`STOPPED`**).
@@ -43,4 +50,4 @@ Previous verified milestones: M3 tag `m3-verified` (`2fcbc9b`), M4 (`4391ed0`), 
 4. **Android 15 / API 35 (Emulator 37.3.10 / WHPX)**: `NEXUS_Android_35` (intact, **`STOPPED`**).
 
 ## Exact Next Task
-- **M5.3 Stage 4 — Studio IPC & UI integration** (`IN_PROGRESS`).
+- **M5.4 — Package Format & Service Management (`.nxp` packages)** or **M5.5 — Graphical Mobile Shell Prototype (VirtIO-GPU + Wayland)** — await user selection before starting.

@@ -1,6 +1,12 @@
 import { ArrowLeft, Play, RefreshCw, Square, Terminal } from 'lucide-react';
 import type { VmInspectReport } from '../lib/types';
-import { formatBytes, formatTime, formatUptime } from '../lib/api';
+import {
+  detectVmOsLabel,
+  formatBytes,
+  formatTime,
+  formatUptime,
+  isNexusOsVm,
+} from '../lib/api';
 import {
   Button,
   KeyValueRow,
@@ -91,6 +97,7 @@ export function DeviceDetailsPage({
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Panel eyebrow="Configuration" title="Hardware & OS">
+          <KeyValueRow label="Operating System" value={detectVmOsLabel(vm)} />
           <KeyValueRow label="Architecture / Machine" value={`${vm.architecture} / ${vm.machine_type}`} mono />
           <KeyValueRow label="CPU Model / Count" value={`${vm.cpu_model} · ${vm.vcpus} vCPU`} mono />
           <KeyValueRow label="Guest RAM" value={`${vm.ram_mb} MB`} mono />
@@ -100,12 +107,19 @@ export function DeviceDetailsPage({
           <KeyValueRow label="Kernel" value={vm.kernel_path ?? '—'} mono />
           <KeyValueRow label="Initrd" value={vm.initrd_path ?? '—'} mono />
           <KeyValueRow label="Boot ISO" value={vm.iso_path ?? '—'} mono />
+          {isNexusOsVm(vm) && (
+            <KeyValueRow
+              label="Disk Isolation"
+              value="Dedicated writable ext4 copy (golden release image immutable)"
+            />
+          )}
         </Panel>
 
         <Panel eyebrow="Live Supervision" title="Runtime & Resource Metrics">
           <KeyValueRow label="Lifecycle State" value={<StateBadge state={vm.state} />} />
           <KeyValueRow label="QEMU PID" value={report.runtime?.pid ?? '—'} mono />
           <KeyValueRow label="QMP Port (localhost)" value={report.runtime?.qmp_port ?? '—'} mono />
+          <KeyValueRow label="Serial Port (localhost)" value={report.runtime?.serial_port ?? '—'} mono />
           <KeyValueRow label="Last Boot Time" value={formatTime(vm.last_boot_at)} mono />
           <KeyValueRow
             label="Boot Proof"

@@ -11,9 +11,9 @@ NEXUS is a modular desktop platform designed to create, configure, boot, debug, 
 
 ## Current Milestone
 
-**Milestone 5.3 — NEXUS OS 0.2.0 (Foundations)** (`IN_PROGRESS` — Stage 3 built, exported, 4-boot & negative-auth runtime-verified; interactive `root` login check handed to user before Stage 4 Studio integration)
+**Milestone 5.3 — NEXUS OS 0.2.0 (Foundations)** (`TESTED` — Complete! Stages 0–4 verified: persistent logging, `standard` SHA-512 auth, non-root `nexus` user, core services, 5-boot persistence + clean `poweroff` `STOP` event, and full Studio IPC/UI integration)
 
-Previous verified checkpoints: Git tag **`m3-verified`** (`2fcbc9b`), M4 (`4391ed0`), M5.2 (`9110dc0`, `887813b`), M5.3 S1 (`b8c3d33`), M5.3 S2 (`6c72ad9`).
+Previous verified checkpoints: Git tag **`m3-verified`** (`2fcbc9b`), M4 (`4391ed0`), M5.2 (`9110dc0`, `887813b`), M5.3 S1 (`b8c3d33`), M5.3 S2 (`6c72ad9`), M5.3 S3 (`8d2143f`, `e6120ed`).
 - **NEXUS OS 0.2.0 (Foundations, standard profile, QEMU 11.2.0 / TCG)**: `NEXUS-OS-FOUNDATIONS-01` (`vm-e8a9640c5a`, `aarch64`, `Linux 6.18.7-nexus`, `sha-crypt-shadow` root auth, locked `nexus` user, SSH disabled, persistent `/var/lib/nexus/log/`, `512 MB`, `2 vCPU`, `256 MB` writable `ext4`).
 - **NEXUS OS 0.1.0 (Genesis, QEMU 11.2.0 / TCG)**: **NEXUS OS 0.1.0 (`aarch64`, `Linux 6.18.7-nexus`)** — `NEXUS-OS-GENESIS-01` (`vm-e8047fff60`, preserved untouched).
 - **Alpine Linux Guest (QEMU 11.2.0 / TCG)**: **Alpine Linux 3.25.1 (`aarch64`, `Linux 7.3.9-0-virt`, `OpenRC 0.64.3`)** — `NEXUS-LINUX-01` (`vm-09822b8065`, `512 MB`, `2 vCPU`, `4 GB QCOW2`).
@@ -32,7 +32,7 @@ Launch the desktop app:
 - `crates/nexus-hardware/` — Host hardware, GPU, RAM budget, Windows Hyper-V/VBS/WHPX capability detection, and honest per-OS sensor matrix.
 - `crates/nexus-vm/` — `VirtualizationBackend` trait, QEMU discovery, safe argument builder, and initial `QemuBackend`.
 - `crates/nexus-device/` — SQLite-backed device metadata & activity log repository (`rusqlite` bundled).
-- `crates/nexus-os-manager/` — Android SDK discovery and honest OS environment registry.
+- `crates/nexus-os-manager/` — Android SDK discovery, NEXUS OS manifest discovery/validation (`invalid_releases` reporting, FIPS 180-4 SHA-256), and honest OS environment registry.
 - `crates/nexus-core/` — Core orchestrator tying config, storage, hardware, QEMU, devices, and OS discovery together.
 - `crates/nexus-cli/` — Executable `nexus` CLI.
 - `operating-systems/` — Platform-specific modules (`android`, `kaios`, `ios-simulator`, `nexus-os`).

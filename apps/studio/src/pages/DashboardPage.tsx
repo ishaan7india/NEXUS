@@ -12,6 +12,7 @@ import type {
   AlpineImageInfo,
   AndroidOverview,
   DoctorReport,
+  NexusOsDiscoveryReport,
   OsEntry,
   SystemReport,
   VmRecord,
@@ -25,6 +26,7 @@ export function DashboardPage({
   vms,
   osCatalog,
   alpine,
+  nexusOs,
   android,
   activity,
   loading,
@@ -38,6 +40,7 @@ export function DashboardPage({
   vms: VmRecord[];
   osCatalog: OsEntry[];
   alpine: AlpineImageInfo | null;
+  nexusOs: NexusOsDiscoveryReport | null;
   android: AndroidOverview | null;
   activity: ActivityEntry[];
   loading: boolean;
@@ -55,8 +58,17 @@ export function DashboardPage({
   );
   const ramUsedMb = system ? system.total_ram_mb - system.available_ram_mb : 0;
   const ramPct = system && system.total_ram_mb > 0 ? Math.round((ramUsedMb / system.total_ram_mb) * 100) : 0;
+  const validNexusReleases = (nexusOs?.images ?? []).filter(
+    (img) => img.files_present && img.verified,
+  );
+  const latestNexus =
+    validNexusReleases.length > 0
+      ? validNexusReleases[validNexusReleases.length - 1]
+      : null;
   const readyPlatforms =
-    (alpine?.ready ? 1 : 0) + osCatalog.filter((o) => o.available_locally && o.os_type !== 'nexus-os').length;
+    (alpine?.ready ? 1 : 0) +
+    (validNexusReleases.length > 0 && system?.virtualization.qemu_installed ? 1 : 0) +
+    osCatalog.filter((o) => o.available_locally && o.os_type === 'android').length;
 
   return (
     <div className="space-y-6">
@@ -69,7 +81,7 @@ export function DashboardPage({
             NEXUS Control Plane
           </h2>
           <p className="mt-1 text-xs text-zinc-400">
-            Every metric below is read directly from the host OS, QEMU 11.2.0, filesystem, and SQLite via Tauri IPC.
+            Every metric below is read directly from the host OS, {system?.virtualization.qemu_version ?? 'QEMU'}, filesystem, and SQLite via Tauri IPC.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -200,6 +212,19 @@ export function DashboardPage({
                 </p>
                 <p className="text-zinc-500">
                   x86_64: {system?.virtualization.recommended_acceleration ?? '—'} · ARM64: tcg (software emulation)
+                </p>
+              </div>
+            </div>
+            <div className="flex items-start gap-2.5">
+              <HardDrive className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-500" />
+              <div>
+                <p className="font-medium text-zinc-200">
+                  NEXUS OS {latestNexus ? latestNexus.manifest.version : '—'} (ARM64)
+                </p>
+                <p className="text-zinc-500">
+                  {validNexusReleases.length > 0
+                    ? `${validNexusReleases.length} release(s) detected${latestNexus?.manifest.build_profile ? ` · ${latestNexus.manifest.build_profile} profile` : ''}`
+                    : 'No verified manifest releases found'}
                 </p>
               </div>
             </div>
