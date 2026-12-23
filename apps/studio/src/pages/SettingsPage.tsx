@@ -10,12 +10,14 @@ export function SettingsPage({
   pollMs,
   onChangePollMs,
   onSaveSettings,
+  onOpenSetupWizard,
 }: {
   settings: SettingsSnapshot | null;
   storage: StorageSummary | null;
   pollMs: number;
   onChangePollMs: (ms: number) => void;
   onSaveSettings: (patch: SettingsPatch) => Promise<void>;
+  onOpenSetupWizard: () => void;
 }) {
   const [ramMb, setRamMb] = useState(512);
   const [maxRamMb, setMaxRamMb] = useState(1024);
@@ -78,9 +80,14 @@ export function SettingsPage({
             while leaving <code className="font-mono text-zinc-200">nexus.default.toml</code> untouched.
           </p>
         </div>
-        <Button variant="primary" loading={saving} onClick={() => void save()}>
-          <Save className="h-3.5 w-3.5" /> Save Overrides
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" onClick={onOpenSetupWizard}>
+            Setup Diagnostics
+          </Button>
+          <Button variant="primary" loading={saving} onClick={() => void save()}>
+            <Save className="h-3.5 w-3.5" /> Save Overrides
+          </Button>
+        </div>
       </div>
 
       {err && <ErrorBanner message={err} onDismiss={() => setErr(null)} />}

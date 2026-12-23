@@ -166,6 +166,13 @@ pub fn default_boot_markers() -> Vec<String> {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PortForwardRule {
+    pub protocol: String,
+    pub host_port: u16,
+    pub guest_port: u16,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VmConfig {
     pub arch: Architecture,
     pub vcpus: u32,
@@ -179,6 +186,8 @@ pub struct VmConfig {
     pub acceleration: AccelerationType,
     pub enable_serial_console: bool,
     pub enable_user_network: bool,
+    #[serde(default)]
+    pub port_forwards: Vec<PortForwardRule>,
     pub display_backend: String,
     #[serde(default = "default_machine_type")]
     pub machine_type: String,
@@ -213,6 +222,7 @@ impl VmConfig {
             acceleration: AccelerationType::Tcg,
             enable_serial_console: true,
             enable_user_network: true,
+            port_forwards: Vec::new(),
             display_backend: "none".to_string(),
             machine_type: "virt".to_string(),
             cpu_model: "cortex-a57".to_string(),

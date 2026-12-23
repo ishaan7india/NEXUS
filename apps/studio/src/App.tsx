@@ -18,6 +18,7 @@ import type {
   CreateNexusOsVmPayload,
   CreateVmPayload,
   DoctorReport,
+  FirstRunReport,
   NexusOsDiscoveryReport,
   OsEntry,
   SettingsPatch,
@@ -39,6 +40,7 @@ import { SettingsPage } from './pages/SettingsPage';
 import { AndroidPage } from './pages/AndroidPage';
 import { KaiOsSimulatorPage } from './pages/KaiOsSimulatorPage';
 import { IosSimulatorPage } from './pages/IosSimulatorPage';
+import { SetupWizardPage } from './pages/SetupWizardPage';
 
 type Page =
   | 'dashboard'
@@ -50,6 +52,7 @@ type Page =
   | 'ios'
   | 'details'
   | 'console'
+  | 'setup'
   | 'settings';
 
 const NAV: Array<{ id: Page; label: string; icon: typeof LayoutDashboard }> = [
@@ -82,6 +85,8 @@ export default function App() {
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const [storage, setStorage] = useState<StorageSummary | null>(null);
   const [settings, setSettings] = useState<SettingsSnapshot | null>(null);
+  const [firstRun, setFirstRun] = useState<FirstRunReport | null>(null);
+  const [completingSetup, setCompletingSetup] = useState(false);
 
   const [selectedVmId, setSelectedVmId] = useState<string | null>(null);
   const [inspectReport, setInspectReport] = useState<VmInspectReport | null>(null);
@@ -113,7 +118,7 @@ export default function App() {
     }
     setLoading(true);
     try {
-      const [sys, doc, vmList, osList, alp, nxOs, andr, act, stor, cfg] = await Promise.all([
+      const [sys, doc, vmList, osList, alp, nxOs, andr, act, stor, cfg, fr] = await Promise.all([
         nexusApi.getSystemInfo(),
         nexusApi.runDoctor(),
         nexusApi.listVms(),
@@ -124,6 +129,7 @@ export default function App() {
         nexusApi.getRecentActivity(25),
         nexusApi.getStorageSummary(),
         nexusApi.getSettingsSnapshot(),
+        nexusApi.getFirstRunReport(),
       ]);
       setSystem(sys);
       setDoctor(doc);
@@ -135,6 +141,10 @@ export default function App() {
       setActivity(act);
       setStorage(stor);
       setSettings(cfg);
+      setFirstRun(fr);
+      if (!fr.completed) {
+        setPage((curr) => (curr === 'dashboard' ? 'setup' : curr));
+      }
       setSelectedVmId((curr) => curr ?? vmList[0]?.id ?? null);
       setError(null);
     } catch (e) {
@@ -404,6 +414,20 @@ export default function App() {
     showNotice('Saved overrides to configurations/nexus.local.toml.');
   };
 
+  const handleCompleteFirstRun = async () => {
+    setCompletingSetup(true);
+    try {
+      await nexusApi.completeFirstRun();
+      setFirstRun((curr) => (curr ? { ...curr, completed: true } : curr));
+      setPage('dashboard');
+      showNotice('Setup diagnostics saved. Welcome to NEXUS Studio v1.1.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setCompletingSetup(false);
+    }
+  };
+
   const activeVmCount = vms.filter((v) =>
     ['starting', 'running', 'booted', 'paused', 'stopping'].includes(v.state.toLowerCase()),
   ).length;
@@ -418,7 +442,7 @@ export default function App() {
           <div>
             <p className="text-sm font-semibold tracking-[0.16em] text-zinc-50">NEXUS</p>
             <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-zinc-500">
-              Studio · v0.1.0
+              Studio · v1.1.0
             </p>
           </div>
         </div>
@@ -599,6 +623,16 @@ export default function App() {
               />
             )}
 
+            {page === 'setup' && (
+              <SetupWizardPage
+                report={firstRun}
+                loading={loading}
+                completing={completingSetup}
+                onRecheck={() => void refreshAll()}
+                onComplete={handleCompleteFirstRun}
+              />
+            )}
+
             {page === 'settings' && (
               <SettingsPage
                 settings={settings}
@@ -606,6 +640,7 @@ export default function App() {
                 pollMs={pollMs}
                 onChangePollMs={handlePollChange}
                 onSaveSettings={handleSaveSettings}
+                onOpenSetupWizard={() => setPage('setup')}
               />
             )}
           </div>

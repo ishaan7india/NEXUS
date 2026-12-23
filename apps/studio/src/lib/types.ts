@@ -199,6 +199,23 @@ export interface VmExportBundle {
   disk_size_bytes: number | null;
 }
 
+export interface FirstRunCheckItem {
+  id: string;
+  label: string;
+  required: boolean;
+  installed: boolean;
+  detail: string;
+  remediation: string | null;
+}
+
+export interface FirstRunReport {
+  completed: boolean;
+  workspace_root: string;
+  resolved_backing_path: string;
+  is_subst_mapped: boolean;
+  items: FirstRunCheckItem[];
+}
+
 export interface SettingsPatch {
   qemu_binary_dir?: string;
   qemu_aarch64_path?: string;
@@ -321,6 +338,7 @@ export interface VmRuntimeState {
   last_exit_code: number | null;
   last_error: string | null;
   shutdown_graceful: boolean | null;
+  shutdown_kind?: 'graceful' | 'forced' | 'crashed' | 'host_terminated' | null;
 }
 
 export interface VmMetrics {
@@ -357,6 +375,7 @@ export interface VmInspectReport {
   disk_info: DiskInfo | null;
   disk_status_note: string | null;
   memory_assessment: MemoryAssessment;
+  guest_ip?: string | null;
 }
 
 export interface VmStatusView {

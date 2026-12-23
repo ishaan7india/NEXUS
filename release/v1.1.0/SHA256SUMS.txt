@@ -1,0 +1,6 @@
+439018008a864f1ebd563729a557f065b1cdde317dded383953e238995d29fd3  apps/studio/src-tauri/target/release/bundle/nsis/NEXUS Studio_1.1.0_x64-setup.exe
+48aab762ac42e2956a940a34aa70ce42c84e65cb03fd24508365bbe598614403  apps/studio/src-tauri/target/release/bundle/msi/NEXUS Studio_1.1.0_x64_en-US.msi
+5a98a5fd7adde1d1d21955e4c761fc9cc1bd3a95fedafd6d2a26ccb81b257c4e  apps/studio/src-tauri/target/release/nexus-studio-tauri.exe
+8886e650f02cab45d5cd37c064d16eb3dfdfb585cf699d67418e8a21f9fafb4c  target/release/nexus.exe
+1871acbd9ec68af9faa979c379877cb15392f34c0d6a148c400034752780b056  images/nexus-os/0.4.0/Image
+74271cc7186b94c14d6b5ef5c61cc7b4c7f3a239199bb25e1ea211da8bd3a94c  images/nexus-os/0.4.0/rootfs.ext4

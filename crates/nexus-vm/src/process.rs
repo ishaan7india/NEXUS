@@ -16,8 +16,18 @@ use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 
-/// Persistent runtime metadata written to `<vm_dir>/runtime.json` so CLI invocations
-/// (`start`, `status`, `logs`, `stop`) share genuine live state.
+/// Exact classification of how a VM last stopped (never fakes forced termination as graceful).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShutdownKind {
+    Graceful,
+    Forced,
+    Crashed,
+    HostTerminated,
+}
+
+/// Persistent runtime metadata written atomically to `<vm_dir>/runtime.json` so CLI invocations
+/// (`start`, `status`, `logs`, `stop`) and Studio share genuine live state.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VmRuntimeState {
     pub vm_id: String,
@@ -36,6 +46,8 @@ pub struct VmRuntimeState {
     pub last_exit_code: Option<i32>,
     pub last_error: Option<String>,
     pub shutdown_graceful: Option<bool>,
+    #[serde(default)]
+    pub shutdown_kind: Option<ShutdownKind>,
 }
 
 impl VmRuntimeState {
@@ -55,7 +67,13 @@ impl VmRuntimeState {
         }
         let json = serde_json::to_string_pretty(self)
             .map_err(|e| VmError::Process(format!("failed to serialize runtime state: {e}")))?;
-        std::fs::write(path, json)?;
+        // Atomic write via temp file + rename so crashes never leave truncated JSON.
+        let tmp_path = path.with_extension("json.tmp");
+        std::fs::write(&tmp_path, json)?;
+        if let Err(e) = std::fs::rename(&tmp_path, path) {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(VmError::Io(e));
+        }
         Ok(())
     }
 }
@@ -179,11 +197,22 @@ pub fn reconcile_runtime(runtime: &mut VmRuntimeState, boot_markers: &[String]) 
         } else if runtime.boot_evidence.is_none() && stderr_tail.is_some() {
             runtime.state = VmState::Failed;
             runtime.stopped_at = Some(Utc::now());
+            runtime.shutdown_graceful = Some(false);
+            runtime.shutdown_kind = Some(ShutdownKind::Crashed);
             runtime.last_error = stderr_tail
                 .map(|s| s.lines().rev().take(3).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" | "));
+        } else if runtime.boot_evidence.is_none() {
+            runtime.state = VmState::Stopped;
+            runtime.stopped_at = Some(Utc::now());
+            runtime.shutdown_graceful = Some(false);
+            runtime.shutdown_kind = Some(ShutdownKind::HostTerminated);
         } else {
             runtime.state = VmState::Stopped;
             runtime.stopped_at = Some(Utc::now());
+            if runtime.shutdown_kind.is_none() {
+                runtime.shutdown_graceful = Some(false);
+                runtime.shutdown_kind = Some(ShutdownKind::HostTerminated);
+            }
         }
         runtime.pid = None;
     }
@@ -301,6 +330,11 @@ pub fn stop_runtime_process(
     runtime.state = VmState::Stopped;
     runtime.stopped_at = Some(Utc::now());
     runtime.shutdown_graceful = Some(graceful);
+    runtime.shutdown_kind = Some(if graceful {
+        ShutdownKind::Graceful
+    } else {
+        ShutdownKind::Forced
+    });
     Ok(graceful)
 }
 
@@ -376,6 +410,7 @@ mod tests {
             last_exit_code: None,
             last_error: None,
             shutdown_graceful: None,
+            shutdown_kind: None,
         };
         rt.save(&state_path).unwrap();
         let loaded = VmRuntimeState::load(&state_path).unwrap().unwrap();
@@ -422,6 +457,7 @@ mod tests {
             last_exit_code: None,
             last_error: None,
             shutdown_graceful: None,
+            shutdown_kind: None,
         };
 
         let markers = vec!["Welcome to Alpine".to_string()];
@@ -460,6 +496,7 @@ mod tests {
             last_exit_code: None,
             last_error: None,
             shutdown_graceful: None,
+            shutdown_kind: None,
         };
 
         reconcile_runtime(&mut rt, &[]);

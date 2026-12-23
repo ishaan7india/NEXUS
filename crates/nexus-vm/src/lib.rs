@@ -22,7 +22,7 @@ pub use disk::{
 pub use process::{
     allocate_local_qmp_port, is_process_alive, pause_runtime_process, query_host_process_metrics,
     reconcile_runtime, resume_runtime_process, send_qmp_command, spawn_detached_process,
-    stop_runtime_process, VmRuntimeState,
+    stop_runtime_process, ShutdownKind, VmRuntimeState,
 };
 
 use async_trait::async_trait;

@@ -58,6 +58,9 @@ pub struct VmInspectReport {
     pub disk_info: Option<DiskInfo>,
     pub disk_status_note: Option<String>,
     pub memory_assessment: MemoryAssessment,
+    /// Guest IP parsed from latest guest DHCP lease (None if guest has not leased an IP).
+    #[serde(default)]
+    pub guest_ip: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -142,6 +145,7 @@ impl NexusCore {
             acceleration: eff_accel,
             enable_serial_console: opts.enable_serial_console,
             enable_user_network: opts.enable_user_network,
+            port_forwards: Vec::new(),
             display_backend: display_backend.clone(),
             machine_type: machine_type.clone(),
             cpu_model: cpu_model.clone(),
@@ -233,6 +237,7 @@ impl NexusCore {
             acceleration: rec.acceleration,
             enable_serial_console: rec.enable_serial_console,
             enable_user_network: rec.enable_user_network,
+            port_forwards: Vec::new(),
             display_backend: rec.display_backend.clone(),
             machine_type: rec.machine_type.clone(),
             cpu_model: rec.cpu_model.clone(),
@@ -248,7 +253,10 @@ impl NexusCore {
     pub(crate) fn reconcile_vm_record(&self, rec: &VmRecord) -> Result<VmStatusView, CoreError> {
         let vm_dir = self.storage.resolve_vm_dir(&rec.id)?;
         let rt_path = QemuBackend::runtime_path(&vm_dir);
-        let Some(mut rt) = VmRuntimeState::load(&rt_path)? else {
+        let Some(mut rt) = VmRuntimeState::load(&rt_path).unwrap_or_else(|e| {
+            tracing::warn!(vm_id = %rec.id, "Recovering from corrupt runtime.json: {e}");
+            None
+        }) else {
             let state = rec.state.parse::<VmState>().unwrap_or(VmState::Created);
             return Ok(VmStatusView {
                 id: rec.id.clone(),
@@ -316,7 +324,16 @@ impl NexusCore {
         let rec = self.vms.get(id)?;
 
         let vm_dir = self.storage.resolve_vm_dir(&rec.id)?;
-        let runtime = VmRuntimeState::load(&QemuBackend::runtime_path(&vm_dir))?;
+        let runtime = VmRuntimeState::load(&QemuBackend::runtime_path(&vm_dir))
+            .unwrap_or_else(|e| {
+                tracing::warn!(vm_id = %rec.id, "Ignoring corrupt runtime.json during inspect: {e}");
+                None
+            });
+        let guest_ip = rec
+            .serial_log_path
+            .as_deref()
+            .and_then(|p| nexus_vm::read_log_all_lossy(Path::new(p)).ok())
+            .and_then(|content| extract_latest_dhcp_ip(nexus_vm::latest_run_slice(&content)));
 
         let host_process_metrics = runtime
             .as_ref()
@@ -361,6 +378,7 @@ impl NexusCore {
             disk_info,
             disk_status_note,
             memory_assessment,
+            guest_ip,
         })
     }
 
@@ -507,6 +525,7 @@ impl NexusCore {
             last_exit_code: None,
             last_error: None,
             shutdown_graceful: None,
+            shutdown_kind: None,
         };
 
         // Brief grace wait to catch immediate QEMU launch failures (e.g. bad flag / missing DLL).
@@ -554,7 +573,10 @@ impl NexusCore {
         let rec = self.vms.get(id)?;
         let vm_dir = self.storage.resolve_vm_dir(&rec.id)?;
         let rt_path = QemuBackend::runtime_path(&vm_dir);
-        let Some(mut rt) = VmRuntimeState::load(&rt_path)? else {
+        let Some(mut rt) = VmRuntimeState::load(&rt_path).unwrap_or_else(|e| {
+            tracing::warn!(vm_id = %rec.id, "Recovering from corrupt runtime.json: {e}");
+            None
+        }) else {
             return Ok(VmStopResult {
                 id: rec.id,
                 state: VmState::Stopped,
@@ -563,7 +585,7 @@ impl NexusCore {
             });
         };
 
-        let graceful = stop_runtime_process(&mut rt, force, Duration::from_secs(10))?;
+        let graceful = stop_runtime_process(&mut rt, force, Duration::from_secs(25))?;
         rt.save(&rt_path)?;
         self.vms.update_state(
             &rec.id,
@@ -1007,10 +1029,42 @@ impl NexusCore {
     }
 }
 
+fn extract_latest_dhcp_ip(log_slice: &str) -> Option<String> {
+    // Matches BusyBox udhcpc output: "udhcpc: lease of 10.0.2.15 obtained from 10.0.2.2"
+    let mut found = None;
+    for line in log_slice.lines() {
+        if let Some(rest) = line.split("lease of ").nth(1) {
+            if let Some(ip) = rest.split_whitespace().next() {
+                if ip.split('.').count() == 4
+                    && ip.split('.').all(|oct| oct.parse::<u8>().is_ok())
+                {
+                    found = Some(ip.to_string());
+                }
+            }
+        }
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::SettingsPatch;
+
+    #[test]
+    fn extracts_guest_dhcp_ip_and_validates_first_run_report() {
+        let log = "udhcpc: started\nudhcpc: lease of 10.0.2.15 obtained from 10.0.2.2\n";
+        assert_eq!(extract_latest_dhcp_ip(log).as_deref(), Some("10.0.2.15"));
+        assert_eq!(extract_latest_dhcp_ip("no lease yet"), None);
+
+        let tmp = tempfile::tempdir().unwrap();
+        let core = NexusCore::open_at(tmp.path().to_path_buf()).unwrap();
+        assert!(!core.is_first_run_complete());
+        let report = core.first_run_check();
+        assert!(report.items.len() >= 6);
+        core.mark_first_run_complete().unwrap();
+        assert!(core.is_first_run_complete());
+    }
 
     #[test]
     fn raw_ext4_snapshot_export_import_display_and_settings_work() {

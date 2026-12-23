@@ -150,27 +150,44 @@ pub fn build_qemu_args(config: &VmConfig) -> Result<Vec<String>, VmError> {
     }
 
     if config.enable_user_network {
+        let mut netdev = "user,id=net0".to_string();
+        for rule in &config.port_forwards {
+            let proto = rule.protocol.to_ascii_lowercase();
+            if !matches!(proto.as_str(), "tcp" | "udp") {
+                return Err(VmError::InvalidConfig(format!(
+                    "unsupported port-forward protocol '{}'",
+                    rule.protocol
+                )));
+            }
+            if rule.host_port < 1024 || rule.guest_port == 0 {
+                return Err(VmError::InvalidConfig(format!(
+                    "port forward {}:{} out of safe bounds (host_port must be >= 1024)",
+                    rule.host_port, rule.guest_port
+                )));
+            }
+            // Bind strictly to loopback 127.0.0.1 to prevent LAN exposure.
+            netdev.push_str(&format!(
+                ",hostfwd={proto}:127.0.0.1:{}-:{}",
+                rule.host_port, rule.guest_port
+            ));
+        }
         if config.arch == Architecture::Arm64 {
             args.extend(
                 [
-                    "-netdev",
-                    "user,id=net0",
-                    "-device",
-                    "virtio-net-device,netdev=net0",
+                    "-netdev".to_string(),
+                    netdev,
+                    "-device".to_string(),
+                    "virtio-net-device,netdev=net0".to_string(),
                 ]
-                .into_iter()
-                .map(String::from),
             );
         } else {
             args.extend(
                 [
-                    "-netdev",
-                    "user,id=net0",
-                    "-device",
-                    "virtio-net-pci,netdev=net0",
+                    "-netdev".to_string(),
+                    netdev,
+                    "-device".to_string(),
+                    "virtio-net-pci,netdev=net0".to_string(),
                 ]
-                .into_iter()
-                .map(String::from),
             );
         }
     }
@@ -271,5 +288,20 @@ mod tests {
         assert!(args.contains(&"-chardev".to_string()));
         assert!(args.iter().any(|a| a.contains("port=5555") && a.contains("logappend=on")));
         assert!(args.contains(&"chardev:ser0".to_string()));
+    }
+
+    #[test]
+    fn binds_port_forwards_strictly_to_loopback_and_rejects_privileged() {
+        let mut cfg = VmConfig::default_arm64();
+        cfg.port_forwards.push(crate::config::PortForwardRule {
+            protocol: "tcp".to_string(),
+            host_port: 8080,
+            guest_port: 80,
+        });
+        let args = build_qemu_args(&cfg).unwrap();
+        assert!(args.iter().any(|a| a.contains("hostfwd=tcp:127.0.0.1:8080-:80")));
+
+        cfg.port_forwards[0].host_port = 80;
+        assert!(build_qemu_args(&cfg).is_err());
     }
 }

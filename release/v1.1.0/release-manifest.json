@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "product": "NEXUS",
+  "version": "1.1.0",
+  "tag": "v1.1.0-nexus",
+  "built_at_utc": "2026-12-23T16:16:00Z",
+  "platform": "windows-x86_64",
+  "artifacts": {
+    "nsis_installer": {
+      "path": "apps/studio/src-tauri/target/release/bundle/nsis/NEXUS Studio_1.1.0_x64-setup.exe",
+      "size_bytes": 3754547,
+      "sha256": "439018008a864f1ebd563729a557f065b1cdde317dded383953e238995d29fd3",
+      "install_mode": "currentUser",
+      "verified": "silent install, reinstall (data preserved), uninstall PASS"
+    },
+    "msi_installer": {
+      "path": "apps/studio/src-tauri/target/release/bundle/msi/NEXUS Studio_1.1.0_x64_en-US.msi",
+      "size_bytes": 5472256,
+      "sha256": "48aab762ac42e2956a940a34aa70ce42c84e65cb03fd24508365bbe598614403"
+    },
+    "studio_binary": {
+      "path": "apps/studio/src-tauri/target/release/nexus-studio-tauri.exe",
+      "size_bytes": 15562752,
+      "sha256": "5a98a5fd7adde1d1d21955e4c761fc9cc1bd3a95fedafd6d2a26ccb81b257c4e"
+    },
+    "cli_binary": {
+      "path": "target/release/nexus.exe",
+      "sha256": "8886e650f02cab45d5cd37c064d16eb3dfdfb585cf699d67418e8a21f9fafb4c"
+    }
+  },
+  "nexus_os_releases": {
+    "0.1.0": { "codename": "genesis", "verified": true },
+    "0.2.0": { "codename": "foundations", "verified": true },
+    "0.3.0": { "codename": "atlas", "verified": true },
+    "0.4.0": {
+      "codename": "beacon",
+      "verified": true,
+      "kernel_sha256": "1871acbd9ec68af9faa979c379877cb15392f34c0d6a148c400034752780b056",
+      "rootfs_sha256": "74271cc7186b94c14d6b5ef5c61cc7b4c7f3a239199bb25e1ea211da8bd3a94c",
+      "qmp_graceful_shutdown_verified": true
+    }
+  }
+}

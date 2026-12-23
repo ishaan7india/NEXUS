@@ -12,6 +12,7 @@ import type {
   DeviceRecord,
   DiscoveredNexusOsImage,
   DoctorReport,
+  FirstRunReport,
   NexusOsDiscoveryReport,
   OsEntry,
   SettingsPatch,
@@ -89,6 +90,8 @@ export const nexusApi = {
     call<VmExportBundle>('export_vm_bundle', { id, destPath }),
   saveSettings: (patch: SettingsPatch) =>
     call<SettingsSnapshot>('save_settings', { patch }),
+  getFirstRunReport: () => call<FirstRunReport>('get_first_run_report'),
+  completeFirstRun: () => call<void>('complete_first_run'),
 
   getAndroidOverview: () => call<AndroidOverview>('get_android_overview'),
   createAndroidAvd: (payload: CreateAvdPayload) =>

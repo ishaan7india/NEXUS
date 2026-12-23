@@ -205,13 +205,32 @@ export function DeviceDetailsPage({
             mono
           />
           <KeyValueRow
+            label="Guest Network (NAT)"
+            value={
+              !vm.enable_user_network
+                ? 'Disabled'
+                : report.guest_ip
+                  ? `Leased ${report.guest_ip} (from guest DHCP)`
+                  : 'Enabled · no guest DHCP lease detected'
+            }
+            mono
+          />
+          <KeyValueRow
             label="Last Shutdown"
             value={
-              report.runtime?.shutdown_graceful === true
+              report.runtime?.shutdown_kind === 'graceful'
                 ? 'Graceful (QMP powerdown)'
-                : report.runtime?.shutdown_graceful === false
-                  ? 'Forced / QMP quit fallback'
-                  : '—'
+                : report.runtime?.shutdown_kind === 'forced'
+                  ? 'Forced (QMP quit / kill)'
+                  : report.runtime?.shutdown_kind === 'crashed'
+                    ? 'Guest / QEMU crashed'
+                    : report.runtime?.shutdown_kind === 'host_terminated'
+                      ? 'Terminated externally'
+                      : report.runtime?.shutdown_graceful === true
+                        ? 'Graceful (QMP powerdown)'
+                        : report.runtime?.shutdown_graceful === false
+                          ? 'Forced / QMP quit fallback'
+                          : '—'
             }
           />
           <div className="mt-4 rounded-lg border border-hairline bg-obsidian/60 p-3">

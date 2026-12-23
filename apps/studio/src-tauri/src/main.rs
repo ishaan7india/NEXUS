@@ -49,6 +49,8 @@ fn main() {
             commands::delete_vm_snapshot,
             commands::export_vm_bundle,
             commands::save_settings,
+            commands::get_first_run_report,
+            commands::complete_first_run,
             android_commands::get_android_overview,
             android_commands::run_android_doctor,
             android_commands::create_android_avd,

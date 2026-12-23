@@ -621,6 +621,146 @@ impl NexusCore {
         }
     }
 
+    pub fn first_run_complete_path(&self) -> PathBuf {
+        self.storage
+            .workspace_root()
+            .join("configurations")
+            .join("first-run.json")
+    }
+
+    pub fn is_first_run_complete(&self) -> bool {
+        self.first_run_complete_path().is_file()
+    }
+
+    pub fn mark_first_run_complete(&self) -> Result<(), CoreError> {
+        let path = self.first_run_complete_path();
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let body = serde_json::json!({
+            "completed_at": Utc::now().to_rfc3339(),
+            "nexus_version": NEXUS_VERSION,
+        });
+        std::fs::write(path, serde_json::to_string_pretty(&body).unwrap_or_default())?;
+        Ok(())
+    }
+
+    /// Comprehensive read-only dependency & environment check for the First-Run Setup Wizard.
+    /// Never downloads, installs, or fakes presence of any component.
+    pub fn first_run_check(&self) -> FirstRunReport {
+        let sys = self.system_info();
+        let android = self.os_manager.discover_android_sdk();
+        let nexus_os = self.nexus_os_discovery_report(false);
+        let avail_gb = sys.storage.available_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+        let wsl_available = cfg!(windows)
+            && std::process::Command::new("wsl.exe")
+                .args(["--status"])
+                .output()
+                .map(|o| o.status.success())
+                .unwrap_or(false);
+        let workspace_writable = {
+            let probe = self.storage.logs_dir().join(".nexus-write-probe");
+            let ok = std::fs::write(&probe, b"ok").is_ok();
+            let _ = std::fs::remove_file(&probe);
+            ok
+        };
+
+        let items = vec![
+            FirstRunCheckItem {
+                id: "host.memory".to_string(),
+                label: "Host Memory".to_string(),
+                required: true,
+                installed: sys.total_ram_mb >= 4096,
+                detail: format!("{} MB free / {} MB total", sys.available_ram_mb, sys.total_ram_mb),
+                remediation: (sys.available_ram_mb < 1500)
+                    .then(|| "Close unused applications to free RAM before booting VMs (512 MB default ARM64, 2.5+ GB for Android API 35).".to_string()),
+            },
+            FirstRunCheckItem {
+                id: "host.storage".to_string(),
+                label: "Workspace Storage & Permissions".to_string(),
+                required: true,
+                installed: workspace_writable && avail_gb >= 2.0,
+                detail: format!("{} ({avail_gb:.1} GB free, writable={workspace_writable})", sys.storage.resolved_backing_path),
+                remediation: (!workspace_writable || avail_gb < 2.0)
+                    .then(|| "Ensure the workspace directory is writable and has at least 2 GB free space.".to_string()),
+            },
+            FirstRunCheckItem {
+                id: "virt.qemu".to_string(),
+                label: "QEMU (ARM64 Linux & NEXUS OS)".to_string(),
+                required: false,
+                installed: sys.virtualization.qemu_installed,
+                detail: sys.virtualization.qemu_version.clone().unwrap_or_else(|| "Not installed".to_string()),
+                remediation: (!sys.virtualization.qemu_installed)
+                    .then(|| "winget install SoftwareFreedomConservancy.QEMU".to_string()),
+            },
+            FirstRunCheckItem {
+                id: "virt.whpx".to_string(),
+                label: "Windows Hypervisor Platform (x86_64 Android)".to_string(),
+                required: false,
+                installed: sys.virtualization.whpx_dll_present
+                    && sys.virtualization.hypervisor_platform_feature.as_deref() == Some("Enabled"),
+                detail: format!(
+                    "WHPX DLL={} | Feature={}",
+                    sys.virtualization.whpx_dll_present,
+                    sys.virtualization.hypervisor_platform_feature.as_deref().unwrap_or("unknown")
+                ),
+                remediation: (sys.virtualization.hypervisor_platform_feature.as_deref() != Some("Enabled"))
+                    .then(|| "Enable 'Windows Hypervisor Platform' in Windows Features and reboot.".to_string()),
+            },
+            FirstRunCheckItem {
+                id: "os.android".to_string(),
+                label: "Android SDK, Emulator & ADB".to_string(),
+                required: false,
+                installed: android.sdk_dir.is_some()
+                    && android.adb_path.is_some()
+                    && android.emulator_path.is_some(),
+                detail: android
+                    .sdk_dir
+                    .as_ref()
+                    .map(|p| format!("{} ({} system image(s), {} AVD(s))", p.display(), android.installed_system_images.len(), android.avds.len()))
+                    .unwrap_or_else(|| "Not installed (optional)".to_string()),
+                remediation: (android.sdk_dir.is_none())
+                    .then(|| "Install Eclipse Temurin JDK 17 + official Android SDK Command-line Tools into %LOCALAPPDATA%\\Android\\Sdk.".to_string()),
+            },
+            FirstRunCheckItem {
+                id: "os.nexus".to_string(),
+                label: "NEXUS OS Manifest Releases".to_string(),
+                required: false,
+                installed: nexus_os.images.iter().any(|i| i.files_present && i.verified),
+                detail: format!(
+                    "{} valid release(s), {} invalid directory(ies)",
+                    nexus_os.images.len(),
+                    nexus_os.invalid_releases.len()
+                ),
+                remediation: nexus_os
+                    .images
+                    .is_empty()
+                    .then(|| "Export a verified NEXUS OS release into images/nexus-os/<version>/.".to_string()),
+            },
+            FirstRunCheckItem {
+                id: "dev.wsl2".to_string(),
+                label: "WSL2 (NEXUS OS Buildroot Builds)".to_string(),
+                required: false,
+                installed: wsl_available,
+                detail: if wsl_available {
+                    "WSL2 available for Buildroot OS rebuilds".to_string()
+                } else {
+                    "Not detected (only needed to compile NEXUS OS from source)".to_string()
+                },
+                remediation: (!wsl_available)
+                    .then(|| "wsl --install -d Ubuntu-24.04".to_string()),
+            },
+        ];
+
+        FirstRunReport {
+            completed: self.is_first_run_complete(),
+            workspace_root: sys.storage.workspace_root,
+            resolved_backing_path: sys.storage.resolved_backing_path,
+            is_subst_mapped: sys.storage.is_subst_mapped,
+            items,
+        }
+    }
+
     /// Validates and persists user overrides to `configurations/nexus.local.toml`.
     /// Never overwrites `configurations/nexus.default.toml`.
     pub fn save_local_settings(&mut self, patch: &SettingsPatch) -> Result<SettingsSnapshot, CoreError> {
@@ -695,6 +835,25 @@ impl NexusCore {
         self.config = next;
         Ok(self.settings_snapshot())
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FirstRunCheckItem {
+    pub id: String,
+    pub label: String,
+    pub required: bool,
+    pub installed: bool,
+    pub detail: String,
+    pub remediation: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FirstRunReport {
+    pub completed: bool,
+    pub workspace_root: String,
+    pub resolved_backing_path: String,
+    pub is_subst_mapped: bool,
+    pub items: Vec<FirstRunCheckItem>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -801,6 +960,30 @@ pub fn discover_workspace_root() -> PathBuf {
                 return ancestor.to_path_buf();
             }
         }
+    }
+
+    // Installed desktop app support: check user pointer, existing N:\NEXUS, or safe per-user dir.
+    #[cfg(windows)]
+    if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
+        let base = PathBuf::from(local_app_data).join("NEXUS");
+        let pointer = base.join("workspace.txt");
+        if let Ok(raw) = std::fs::read_to_string(&pointer) {
+            let p = PathBuf::from(raw.trim());
+            if p.is_dir() {
+                return p;
+            }
+        }
+        let standard = PathBuf::from(r"N:\NEXUS");
+        if standard
+            .join("configurations")
+            .join("nexus.default.toml")
+            .is_file()
+        {
+            return standard;
+        }
+        let fallback = base.join("workspace");
+        let _ = std::fs::create_dir_all(&fallback);
+        return fallback;
     }
 
     std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))

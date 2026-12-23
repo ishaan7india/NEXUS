@@ -1,8 +1,8 @@
 use crate::state::AppState;
 use nexus_api::{Architecture, DoctorReport, OsEntry, OsType, SystemReport};
 use nexus_core::{
-    AlpineImageInfo, CreateNexusOsVmOptions, CreateVmOptions, SettingsPatch, SettingsSnapshot,
-    StorageSummary, VmExportBundle, VmInspectReport, VmStatusView, VmStopResult,
+    AlpineImageInfo, CreateNexusOsVmOptions, CreateVmOptions, FirstRunReport, SettingsPatch,
+    SettingsSnapshot, StorageSummary, VmExportBundle, VmInspectReport, VmStatusView, VmStopResult,
 };
 use nexus_device::{ActivityEntry, CreateDeviceRequest, DeviceRecord, VmRecord};
 use nexus_os_manager::nexus_os::{DiscoveredNexusOsImage, NexusOsDiscoveryReport};
@@ -458,6 +458,19 @@ pub async fn save_settings(
 ) -> Result<SettingsSnapshot, String> {
     run_blocking_mut(state.core.clone(), move |c| {
         c.save_local_settings(&patch).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn get_first_run_report(state: State<'_, AppState>) -> Result<FirstRunReport, String> {
+    run_blocking(state.core.clone(), |c| Ok(c.first_run_check())).await
+}
+
+#[tauri::command]
+pub async fn complete_first_run(state: State<'_, AppState>) -> Result<(), String> {
+    run_blocking(state.core.clone(), |c| {
+        c.mark_first_run_complete().map_err(|e| e.to_string())
     })
     .await
 }
