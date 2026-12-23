@@ -25,6 +25,7 @@
     },
     "cli_binary": {
       "path": "target/release/nexus.exe",
+      "size_bytes": 6136320,
       "sha256": "8886e650f02cab45d5cd37c064d16eb3dfdfb585cf699d67418e8a21f9fafb4c"
     }
   },

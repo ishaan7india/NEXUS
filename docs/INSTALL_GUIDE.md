@@ -12,9 +12,36 @@
   - **WSL2 Ubuntu 24.04** (only required if rebuilding NEXUS OS from source via Buildroot)
 
 ## Installing NEXUS Studio
-1. Run **`NEXUS Studio_1.1.0_x64-setup.exe`** (NSIS per-user installer — no admin prompt required) **or** **`NEXUS Studio_1.1.0_x64_en-US.msi`** (WiX MSI).
-2. Choose your installation directory (default: `%LOCALAPPDATA%\Programs\NEXUS Studio\`).
-3. Launch **NEXUS Studio** from the Start Menu or Desktop shortcut.
+
+Two Windows x86_64 installers are produced for `v1.1.0`. Both package the exact same `nexus-studio-tauri.exe` binary (`15,562,752` bytes) and differ in Windows install scope:
+
+### Option A — NSIS Installer (Recommended for Standard Users)
+- **File:** `NEXUS Studio_1.1.0_x64-setup.exe` (`3,754,547` bytes)
+- **Install mode:** Per-user (`installMode: "currentUser"`).
+- **Elevation:** **No Administrator prompt required.**
+- **Default scope:** Installs under the current user's profile (`%LOCALAPPDATA%\NEXUS Studio\` by default; customizable during setup) and registers under `HKCU\...\Uninstall`.
+- **Silent install example:**
+  ```powershell
+  .\NEXUS` Studio_1.1.0_x64-setup.exe /S
+  ```
+
+### Option B — WiX MSI Installer (Per-Machine / Managed Deployments)
+- **File:** `NEXUS Studio_1.1.0_x64_en-US.msi` (`5,472,256` bytes)
+- **Install mode:** Per-machine (`ALLUSERS=1` default from Tauri 2's WiX template).
+- **Elevation:** **Administrator elevation is required.** This is expected behavior for the current WiX configuration — the MSI is not broken, but running it silently from a non-elevated shell fails with Windows Installer exit code `1603` (`Error 1925: You do not have sufficient privileges to complete this installation for all users of the machine`).
+- **Interactive or elevated install:** Right-click / run from an elevated Administrator PowerShell or Command Prompt:
+  ```powershell
+  msiexec /i "NEXUS Studio_1.1.0_x64_en-US.msi" /qn
+  ```
+- **Payload extraction (non-elevated inspection only):**
+  ```powershell
+  msiexec /a "NEXUS Studio_1.1.0_x64_en-US.msi" /qn TARGETDIR="C:\path\to\extract"
+  ```
+
+### Code Signing Notice
+Both installers and executables are **unsigned local builds** (no paid EV Authenticode certificate). Windows SmartScreen may show an "Unknown publisher" warning during interactive installation. Verify the SHA-256 checksums in `release/v1.1.0/SHA256SUMS.txt` before running.
+
+After installation, launch **NEXUS Studio** from the Start Menu or Desktop shortcut.
 
 ## First-Run Setup
 On first launch, **Setup Diagnostics** inspects:
